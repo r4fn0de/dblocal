@@ -1,10 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { ConnectionList } from "@/components/ConnectionList";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useConnections } from "@/hooks/useConnections";
 import type { Connection, ConnectionInput } from "@/lib/types";
+import { Button } from "@/components/ui/button";
+import { Code } from "lucide-react";
 
 export function Home() {
   const {
@@ -61,7 +63,15 @@ export function Home() {
               Manage your PostgreSQL connections
             </p>
           </div>
-          <ThemeToggle />
+          <div className="flex items-center gap-2">
+            <Link to="/query">
+              <Button variant="outline" size="sm" className="gap-2">
+                <Code className="h-4 w-4" />
+                SQL Editor
+              </Button>
+            </Link>
+            <ThemeToggle />
+          </div>
         </header>
 
         <ConnectionList

@@ -20,3 +20,15 @@ export interface Connection {
 export type ConnectionInput = Omit<Connection, "id"> & {
   id?: string;
 };
+
+// Tipos para resultado de query SQL
+export interface ColumnMeta {
+  name: string;
+  type_name: string;
+}
+
+export interface QueryResult {
+  columns: ColumnMeta[];
+  rows: unknown[][];
+  row_count: number;
+}

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import type { Connection, ConnectionInput } from "@/lib/types";
+import type { Connection, ConnectionInput, QueryResult } from "@/lib/types";
 
 interface UseConnectionsReturn {
   connections: Connection[];
@@ -11,6 +11,7 @@ interface UseConnectionsReturn {
   deleteConnection: (id: string) => Promise<void>;
   testConnection: (connection: ConnectionInput) => Promise<boolean>;
   getConnection: (id: string) => Promise<Connection | null>;
+  executeQuery: (connectionId: string, sql: string) => Promise<QueryResult>;
 }
 
 export function useConnections(): UseConnectionsReturn {
@@ -93,6 +94,23 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  const executeQuery = useCallback(
+    async (connectionId: string, sql: string): Promise<QueryResult> => {
+      try {
+        const result = await invoke<QueryResult>("execute_query", {
+          connectionId,
+          sql,
+        });
+        return result;
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Query execution failed",
+        );
+      }
+    },
+    [],
+  );
+
   return {
     connections,
     isLoading,
@@ -102,5 +120,6 @@ export function useConnections(): UseConnectionsReturn {
     deleteConnection,
     testConnection,
     getConnection,
+    executeQuery,
   };
 }
