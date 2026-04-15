@@ -5,12 +5,7 @@ description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-# The `_lib` suffix may seem redundant but it is necessary
-# to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "tauri_tanstack_start_react_template_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
@@ -18,16 +13,37 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# Core Tauri
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
+
+# Plugins que faltavam
+tauri-plugin-store = "2" # salva conexões criptografadas
+tauri-plugin-fs = "2" # cria pastas.pglite
+tauri-plugin-shell = "2" # inicia o pglite-server como sidecar
+
+# DB remoto
+sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "macros", "chrono", "uuid"] }
+
+# Async runtime
+tokio = { version = "1", features = ["full"] }
+
+# Proxy Postgres -> PGlite
+pgwire = { version = "0.3", features = ["tokio"] }
+
+# Utils
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+anyhow = "1"
+async-trait = "0.1"
+futures = "0.3"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
 
 [lints.rust]
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
-# Deny all warnings - treat them as errors
 all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
@@ -35,23 +51,19 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 
-# Unimplemented items can be left as warnings
 todo = "warn"
 unimplemented = "warn"
 
-# Correctness (deny)
 cast_lossless = "deny"
 cast_possible_truncation = "deny"
 cast_possible_wrap = "deny"
 cast_precision_loss = "deny"
 cast_sign_loss = "deny"
 
-# Performance (warn/deny)
 inefficient_to_string = "deny"
 large_enum_variant = "warn"
 large_stack_arrays = "warn"
 needless_pass_by_value = "warn"
 
-# Style (warn)
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"

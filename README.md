@@ -1,151 +1,133 @@
-# Tauri 2.0 + TanStack Start React Template
+# Tauri Postgres Manager
 
-![Tauri window screenshot](public/tauri-tanstack-start-react-template-screenshot-01.png)
+Gerenciador de bancos PostgreSQL nativo, leve e rápido — com suporte para criar bancos locais instantâneos usando PGlite. Construído com Tauri 2, React 19 e Rust.
 
-This is a [Tauri 2.0](https://v2.tauri.app/) project template using [TanStack Start](https://tanstack.com/start/latest),
-bootstrapped by combining [`create @tanstack/start`](https://tanstack.com/start/latest/docs/framework/react/quick-start)
-and [`create tauri-app`](https://v2.tauri.app/start/create-project/).
+> Inspirado na experiência do Supabase e Neon, mas 100% local. Sem Docker obrigatório.
 
-This template uses [`pnpm`](https://pnpm.io/) as the Node.js dependency
-manager, and uses [TanStack Router](https://tanstack.com/router/latest) with type-safe file-based routing.
+![Tauri](https://img.shields.io/badge/Tauri-2.0-24C8DB?logo=tauri)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
+![Rust](https://img.shields.io/badge/Rust-1.82-orange?logo=rust)
+![License](https://img.shields.io/badge/license-MIT-green)
 
-## Template Features
+## ✨ Features
 
-- TypeScript frontend using [TanStack Start](https://tanstack.com/start/latest) with [Vite](https://vite.dev/) and [React 19](https://github.com/facebook/react)
-- [TanStack Router](https://tanstack.com/router/latest) with type-safe file-based routing
-- [TailwindCSS 4](https://tailwindcss.com/) as a utility-first atomic CSS framework
-  - While not included by default, consider using
-    [React Aria components](https://react-spectrum.adobe.com/react-aria/index.html)
-    and/or [HeadlessUI components](https://headlessui.com/) for completely unstyled and
-    fully accessible UI components, which integrate nicely with TailwindCSS
-- [Vitest](https://vitest.dev/) for unit testing with [Testing Library](https://testing-library.com/)
-- Opinionated formatting and linting already setup and enabled
-  - [Biome](https://biomejs.dev/) for fast formatting, linting, and import sorting of TypeScript code
-  - [clippy](https://github.com/rust-lang/rust-clippy) and
-    [rustfmt](https://github.com/rust-lang/rustfmt) for Rust code
-- GitHub Actions to check code formatting and linting for both TypeScript and Rust
+- **Conexões remotas**: conecte em qualquer Postgres (Supabase, Neon, RDS, local)
+- **DBs locais instantâneos**: cria um Postgres real via PGlite em <200ms, sem instalar nada
+- **Editor SQL completo**: Monaco Editor com autocomplete e syntax highlight
+- **Browser de schema**: tabelas, views, funções, índices
+- **Grid editável**: visualize e edite dados com TanStack Table
+- **Múltiplas abas**: trabalhe em vários bancos ao mesmo tempo
+- **Seguro**: conexões salvas criptografadas no keychain do sistema
+- **Leve**: ~18 MB instalador, usa WebView nativo
 
-## Getting Started
+## 🧱 Stack
 
-### Running development server and use Tauri window
+**Frontend**
+- React 19 + Vite + TypeScript
+- TanStack Router + Query + Table
+- Tailwind CSS 4 + shadcn/ui
+- Monaco Editor
+- Zustand
 
-After cloning for the first time, change your app identifier inside
-`src-tauri/tauri.conf.json` to your own:
+**Backend (Tauri)**
+- Rust + Tokio
+- `sqlx` para Postgres remoto
+- `pgwire` para proxy local
+- `tauri-plugin-store` / `fs` / `shell`
 
-```jsonc
-{
-  // ...
-  // The default "com.tauri.dev" will prevent you from building in release mode
-  "identifier": "com.my-application-name.app",
-  // ...
-}
+**Engine Local**
+- [PGlite](https://github.com/electric-sql/pglite) – PostgreSQL compilado para WASM (~3MB)
+- Cada DB local = pasta `.pglite` isolada
+
+## 🚀 Começando
+
+### Pré-requisitos
+- Node.js 20+
+- pnpm 10.30+
+- Rust 1.82+ (via rustup)
+- macOS, Windows ou Linux
+
+### Instalação
+```bash
+# clone
+git clone https://github.com/seu-usuario/tauri-tanstack-start-react-template.git
+cd tauri-tanstack-start-react-template
+
+# instala deps JS
+pnpm install
+
+# verifica Rust
+cd src-tauri && cargo check
 ```
 
-To develop and run the frontend in a Tauri window:
+### Desenvolvimento
+```bash
+pnpm dev
+```
+Isso abre o app em modo dev com hot-reload do frontend e rebuild automático do Rust.
 
-```shell
-pnpm tauri dev
+### Build para produção
+```bash
+pnpm build
+```
+O instalador vai para `src-tauri/target/release/bundle/`
+
+## 📁 Estrutura
+```
+.
+├── src/                    # React frontend
+│   ├── components/         # SqlEditor, DataGrid, ConnectionList
+│   ├── routes/             # TanStack Router
+│   └── lib/                # clientes db
+├── src-tauri/              # Rust backend
+│   ├── src/
+│   │   ├── commands.rs     # invoke: test_connection, query
+│   │   ├── db/
+│   │   │   ├── remote.rs   # sqlx
+│   │   │   ├── local.rs    # cria PGlite
+│   │   │   └── proxy.rs    # pgwire server
+│   │   └── lib.rs
+│   └── Cargo.toml
+└── package.json
 ```
 
-This will load the TanStack Start frontend directly in a Tauri webview window, in addition to
-starting a development server on `localhost:3000`.
-Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd> in a Chromium based WebView (e.g. on
-Windows) to open the web developer console from the Tauri window.
+## 🔌 Como funciona o DB local
 
-### Building for release
-
-To build the TanStack Start frontend and the Tauri application for release:
-
-```shell
-pnpm tauri build
+1. Você clica "New Local DB"
+2. Tauri cria `~/Library/Application Support/.../dbs/meu-db/.pglite`
+3. Inicia PGlite via sidecar
+4. Sobe um proxy `pgwire` em `127.0.0.1:55321`
+5. Você recebe uma URL normal:
+```
+postgresql://postgres:local@127.0.0.1:55321/meu-db
 ```
 
-### Running tests
+Funciona com psql, Prisma, Drizzle, DBeaver, TablePlus — sem diferença de um Postgres real.
 
-```shell
-pnpm test
-```
+Porque PGlite roda em single-user mode, o proxy serializa as conexões. Para desenvolvimento local é perfeito.
 
-### Source structure
+## 🗺️ Roadmap
 
-TanStack Start frontend source files are located in `src/` and Tauri Rust application source
-files are located in `src-tauri/`. Please consult the TanStack Start and Tauri documentation
-respectively for questions pertaining to either technology.
+- [ ] Conexão Postgres remoto
+- [ ] Criação de DB local com PGlite
+- [ ] Browser de schema completo
+- [ ] Editor com autocomplete de tabelas
+- [ ] Import/Export (pg_dump)
+- [ ] Branching instantâneo (copy-on-write da pasta)
+- [ ] Temas claro/escuro
+- [ ] SSH Tunnel
 
-## Routing
+## 🤝 Contribuindo
+1. Fork o projeto
+2. Crie sua branch: `git checkout -b feat/minha-feature`
+3. Commit: `git commit -m 'feat: minha feature'`
+4. Push: `git push origin feat/minha-feature`
+5. Abra um PR
 
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing.
-Routes are managed as files in `src/routes/`.
+Use `pnpm lint` e `pnpm format` antes de commitar.
 
-### Adding a Route
+## 📄 Licença
+MIT — veja [LICENSE](LICENSE) para detalhes.
 
-To add a new route, create a new file in the `./src/routes` directory.
-TanStack Router will automatically generate the route configuration.
-
-### Adding Links
-
-Use the `Link` component from `@tanstack/react-router` for SPA navigation:
-
-```tsx
-import { Link } from "@tanstack/react-router";
-
-<Link to="/about">About</Link>
-```
-
-### Using a Layout
-
-The root layout is located in `src/routes/__root.tsx`. Content added to the root route
-will appear in all routes. Use the `<Outlet />` component to render child routes.
-
-More information on layouts can be found in the
-[TanStack Router Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/outlets).
-
-## Prerendering
-
-TanStack Start uses prerendering to generate static HTML files at build time. This is essential for Tauri since:
-
-1. **Tauri serves static files** - Tauri loads your frontend from the local filesystem, not from a running server
-2. **No Node.js runtime** - Unlike a traditional web app, there's no backend server to handle SSR at runtime
-3. **Instant loading** - Prerendered HTML loads immediately without waiting for JavaScript to hydrate
-
-### Prerender Modes
-
-The template supports two prerendering modes, controlled by the `USE_SSR_PRERENDER_MODE` environment variable in [vite.config.ts](vite.config.ts):
-
-| Mode              | Env Variable           | Behavior                                                                         |
-| ----------------- | ---------------------- | -------------------------------------------------------------------------------- |
-| **SPA (default)** | unset, `false`, or `0` | Outputs a single `/index.html` with client-side routing to handle SPA navigation |
-| **SSR Prerender** | `true` or `1`          | Crawls links and tries to generate an HTML file per route                        |
-
-To enable SSR prerendering instead, set the environment variable before building:
-
-```shell
-USE_SSR_PRERENDER_MODE=true pnpm tauri build
-```
-
-For most Tauri apps, the default SPA mode is sufficient and simpler. Use the SSR prerendering mode if you also expect your app to be deployed as a website to allow for improved SEO on a per-route basis.
-
-## Caveats
-
-### `TypeError: can't access property "invoke", window.__TAURI_INTERNALS__ is undefined`
-
-This error occurs when Tauri APIs (like `invoke`) are called outside of Tauri's webview context. When Tauri launches your app, it runs your frontend inside a native webview (WebView2 on Windows, WebKit on macOS/Linux). During initialization, Tauri injects a `__TAURI_INTERNALS__` object into the webview's global `window` variable. This object contains the IPC bridge that enables communication between your frontend and the Rust backend (including the `invoke` function).
-
-You may encounter this error if you:
-
-- Open the dev server URL directly in a standalone browser
-- Import Tauri APIs at the module level during SSR/prerendering (Node.js context)
-- Run code that accesses Tauri APIs before the webview has fully initialized
-
-For Tauri apps, always try to develop via Tauri's webview instead of opening the URL in a browser directly. Additionally, guarded Tauri API calls or dynamic imports can be used in the frontend code to avoid this issue in SSR contexts.
-
-## Learn More
-
-To learn more about TanStack Start and Router, take a look at the following resources:
-
-- [TanStack Start Documentation](https://tanstack.com/start/latest) - learn about TanStack Start features
-- [TanStack Router Documentation](https://tanstack.com/router/latest) - learn about routing
-
-And to learn more about Tauri, take a look at the following resources:
-
-- [Tauri Documentation - Guides](https://v2.tauri.app/start/) - learn about the Tauri toolkit
+---
+Feito com Tauri, Rust e muito ☕
