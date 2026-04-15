@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { ConnectionList } from "@/components/ConnectionList";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useConnections } from "@/hooks/useConnections";
 import type { Connection, ConnectionInput } from "@/lib/types";
 
@@ -53,11 +54,14 @@ export function Home() {
   return (
     <div className="min-h-screen p-6 bg-background">
       <div className="max-w-2xl mx-auto">
-        <header className="mb-8">
-          <h1 className="text-2xl font-bold mb-2">Tauri Postgres Manager</h1>
-          <p className="text-muted-foreground">
-            Manage your PostgreSQL connections
-          </p>
+        <header className="mb-8 flex items-start justify-between">
+          <div>
+            <h1 className="text-2xl font-bold mb-2">Tauri Postgres Manager</h1>
+            <p className="text-muted-foreground">
+              Manage your PostgreSQL connections
+            </p>
+          </div>
+          <ThemeToggle />
         </header>
 
         <ConnectionList

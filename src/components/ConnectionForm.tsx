@@ -133,7 +133,7 @@ export function ConnectionForm({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="sm:max-w-[500px] bg-background border-border">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>
@@ -267,10 +267,10 @@ export function ConnectionForm({
 
             {testStatus && (
               <div
-                className={`text-sm p-2 rounded ${
+                className={`text-sm p-3 rounded-md border ${
                   testStatus.success
-                    ? "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200"
-                    : "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200"
+                    ? "bg-green-50 text-green-700 border-green-200 dark:bg-green-950 dark:text-green-300 dark:border-green-800"
+                    : "bg-red-50 text-red-700 border-red-200 dark:bg-red-950 dark:text-red-300 dark:border-red-800"
                 }`}
               >
                 {testStatus.message}
@@ -278,10 +278,10 @@ export function ConnectionForm({
             )}
           </div>
 
-          <DialogFooter className="gap-2">
+          <DialogFooter className="gap-2 sm:justify-end">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               onClick={handleTest}
               disabled={isTesting}
             >
