@@ -1,0 +1,106 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
+import type { Connection, ConnectionInput } from "@/lib/types";
+
+interface UseConnectionsReturn {
+  connections: Connection[];
+  isLoading: boolean;
+  error: string | null;
+  refetch: () => Promise<void>;
+  saveConnection: (connection: ConnectionInput) => Promise<void>;
+  deleteConnection: (id: string) => Promise<void>;
+  testConnection: (connection: ConnectionInput) => Promise<boolean>;
+  getConnection: (id: string) => Promise<Connection | null>;
+}
+
+export function useConnections(): UseConnectionsReturn {
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchConnections = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const result = await invoke<Connection[]>("list_connections_command");
+      setConnections(result);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to fetch connections",
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchConnections().catch((err: Error) => setError(err.message));
+  }, [fetchConnections]);
+
+  const saveConnection = useCallback(
+    async (connection: ConnectionInput) => {
+      try {
+        await invoke("save_connection_command", { connection });
+        await fetchConnections();
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to save connection",
+        );
+      }
+    },
+    [fetchConnections],
+  );
+
+  const deleteConnection = useCallback(
+    async (id: string) => {
+      try {
+        await invoke("delete_connection_command", { id });
+        await fetchConnections();
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to delete connection",
+        );
+      }
+    },
+    [fetchConnections],
+  );
+
+  const testConnection = useCallback(
+    async (connection: ConnectionInput): Promise<boolean> => {
+      try {
+        const result = await invoke<boolean>("test_connection", { connection });
+        return result;
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Connection test failed",
+        );
+      }
+    },
+    [],
+  );
+
+  const getConnection = useCallback(
+    async (id: string): Promise<Connection | null> => {
+      try {
+        const result = await invoke<Connection>("get_connection_command", {
+          id,
+        });
+        return result;
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
+
+  return {
+    connections,
+    isLoading,
+    error,
+    refetch: fetchConnections,
+    saveConnection,
+    deleteConnection,
+    testConnection,
+    getConnection,
+  };
+}

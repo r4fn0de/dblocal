@@ -4795,6 +4795,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-store",
  "tokio",
+ "url",
  "uuid",
 ]
 

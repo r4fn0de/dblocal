@@ -5,6 +5,8 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 
+import { TooltipProvider } from "@/components/ui/tooltip";
+
 import appCss from "../styles.css?url";
 
 export const RootComponent: React.FC = () => {
@@ -14,7 +16,9 @@ export const RootComponent: React.FC = () => {
         <HeadContent />
       </head>
       <body className="antialiased">
-        <Outlet />
+        <TooltipProvider>
+          <Outlet />
+        </TooltipProvider>
         <Scripts />
       </body>
     </html>
