@@ -6,7 +6,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useConnections } from "@/hooks/useConnections";
 import type { Connection, ConnectionInput } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Code } from "lucide-react";
+import { Code, Database } from "lucide-react";
 
 export function Home() {
   const {
@@ -64,6 +64,12 @@ export function Home() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Link to="/local">
+              <Button variant="outline" size="sm" className="gap-2">
+                <Database className="h-4 w-4" />
+                Local DB
+              </Button>
+            </Link>
             <Link to="/query">
               <Button variant="outline" size="sm" className="gap-2">
                 <Code className="h-4 w-4" />
