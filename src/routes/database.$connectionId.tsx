@@ -8,8 +8,16 @@ import {
   Table2,
   Terminal,
 } from "lucide-react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import { TableDataEditor } from "@/components/TableDataEditor";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -32,7 +40,15 @@ function maskConnectionString(connection: Connection): string {
 
 export function DatabaseConnectionPage() {
   const { connectionId } = Route.useParams();
-  const { connections, refetch, getSchema, executeQuery } = useConnections();
+  const {
+    connections,
+    refetch,
+    getSchema,
+    tableListRows,
+    tableSaveChanges,
+    tableTruncate,
+    tableFkLookup,
+  } = useConnections();
   const navigate = useNavigate();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
@@ -43,6 +59,12 @@ export function DatabaseConnectionPage() {
   const [schemaError, setSchemaError] = useState<string | null>(null);
   const [selectedTableKey, setSelectedTableKey] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState("");
+  const [selectedSchema, setSelectedSchema] = useState<string | null>(() => {
+    try {
+      const stored = localStorage.getItem(`schema:${connectionId}`);
+      return stored || null;
+    } catch { return null; }
+  });
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
@@ -78,19 +100,37 @@ export function DatabaseConnectionPage() {
 
   useEffect(() => {
     setSelectedTableKey(null);
+    setSelectedSchema(null);
   }, [connectionId]);
 
+  // Set default schema when schema data loads (or restore persisted choice)
   useEffect(() => {
-    if (!schema || schema.tables.length === 0) return;
-    if (selectedTableKey) return;
-    const firstTable = [...schema.tables].sort((a, b) => {
-      if (a.schema === b.schema) return a.name.localeCompare(b.name);
-      return a.schema.localeCompare(b.schema);
-    })[0];
-    if (firstTable) {
-      setSelectedTableKey(`${firstTable.schema}.${firstTable.name}`);
+    if (!schema || schema.schemas.length === 0) return;
+    if (selectedSchema && schema.schemas.includes(selectedSchema)) {
+      try { localStorage.setItem(`schema:${connectionId}`, selectedSchema); } catch {}
+      return;
     }
-  }, [schema, selectedTableKey]);
+    const defaultSchema = schema.schemas.includes("public") ? "public" : schema.schemas[0];
+    setSelectedSchema(defaultSchema);
+    try { localStorage.setItem(`schema:${connectionId}`, defaultSchema); } catch {}
+  }, [schema, selectedSchema, connectionId]);
+
+  // Auto-select first table in the chosen schema
+  useEffect(() => {
+    if (!schema || !selectedSchema) return;
+    if (selectedTableKey) {
+      const current = schema.tables.find((t) => `${t.schema}.${t.name}` === selectedTableKey);
+      if (current && current.schema === selectedSchema) return;
+    }
+    const tablesInSchema = schema.tables
+      .filter((t) => t.schema === selectedSchema)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (tablesInSchema.length > 0) {
+      setSelectedTableKey(`${tablesInSchema[0].schema}.${tablesInSchema[0].name}`);
+    } else {
+      setSelectedTableKey(null);
+    }
+  }, [schema, selectedSchema, selectedTableKey]);
 
   const tablesBySchema = useMemo(() => {
     if (!schema) return [];
@@ -104,6 +144,23 @@ export function DatabaseConnectionPage() {
 
     return Array.from(grouped.entries()).sort(([a], [b]) => a.localeCompare(b));
   }, [schema]);
+
+  const selectedSchemaTableCount = useMemo(() => {
+    if (!selectedSchema) return 0;
+    return tablesBySchema.find(([s]) => s === selectedSchema)?.[1].length ?? 0;
+  }, [selectedSchema, tablesBySchema]);
+
+  const filteredTablesForSchema = useMemo(() => {
+    if (!selectedSchema) return [];
+    const group = tablesBySchema.find(([s]) => s === selectedSchema);
+    if (!group) return [];
+    return group[1]
+      .slice()
+      .filter((table) =>
+        table.name.toLowerCase().includes(tableSearch.trim().toLowerCase()),
+      )
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [selectedSchema, tablesBySchema, tableSearch]);
 
   const selectedTable = useMemo(() => {
     if (!selectedTableKey || !schema) return null;
@@ -258,6 +315,35 @@ export function DatabaseConnectionPage() {
               )}
             </div>
 
+            {schema && schema.schemas.length > 0 && selectedSchema && (
+              <Select
+                value={selectedSchema}
+                onValueChange={(value) => {
+                  if (value) {
+                    setSelectedSchema(value);
+                    setSelectedTableKey(null);
+                    try { localStorage.setItem(`schema:${connectionId}`, value); } catch {}
+                  }
+                }}
+              >
+                <SelectTrigger className="w-full mb-3" size="sm">
+                  <SelectValue placeholder="Select schema..." />
+                  {selectedSchema && selectedSchemaTableCount > 0 && (
+                    <Badge variant="secondary" className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums">
+                      {selectedSchemaTableCount}
+                    </Badge>
+                  )}
+                </SelectTrigger>
+                <SelectContent>
+                  {schema.schemas.map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {s}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+
             <Input
               value={tableSearch}
               onChange={(event) => setTableSearch(event.target.value)}
@@ -269,52 +355,30 @@ export function DatabaseConnectionPage() {
               <p className="text-xs text-destructive mb-2">{schemaError}</p>
             )}
 
-            {!isLoadingSchema && tablesBySchema.length === 0 && !schemaError && (
-              <p className="text-xs text-muted-foreground">No tables found for this connection.</p>
+            {!isLoadingSchema && filteredTablesForSchema.length === 0 && !schemaError && (
+              <p className="text-xs text-muted-foreground">
+                {selectedSchema ? `No tables in ${selectedSchema}.` : "No schema selected."}
+              </p>
             )}
 
-            <div className="space-y-3">
-              {tablesBySchema.map(([schemaName, tables]) => (
-                (() => {
-                  const filteredTables = tables
-                    .slice()
-                    .filter((table) =>
-                      table.name
-                        .toLowerCase()
-                        .includes(tableSearch.trim().toLowerCase()),
-                    )
-                    .sort((a, b) => a.name.localeCompare(b.name));
-
-                  if (filteredTables.length === 0) return null;
-
-                  return (
-                    <div key={schemaName}>
-                      <p className="text-[11px] uppercase tracking-wide text-muted-foreground mb-1">
-                        {schemaName}
-                      </p>
-                      <div className="space-y-0.5">
-                        {filteredTables.map((table) => {
-                          const key = `${table.schema}.${table.name}`;
-                          return (
-                            <button
-                              key={key}
-                              type="button"
-                              onClick={() => setSelectedTableKey(key)}
-                              className={`w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                                selectedTableKey === key
-                                  ? "bg-muted"
-                                  : "hover:bg-muted/60"
-                              }`}
-                            >
-                              {table.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })()
-              ))}
+            <div className="space-y-0.5">
+              {filteredTablesForSchema.map((table) => {
+                const key = `${table.schema}.${table.name}`;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSelectedTableKey(key)}
+                    className={`w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                      selectedTableKey === key
+                        ? "bg-muted"
+                        : "hover:bg-muted/60"
+                    }`}
+                  >
+                    {table.name}
+                  </button>
+                );
+              })}
             </div>
           </aside>
         )}
@@ -324,7 +388,13 @@ export function DatabaseConnectionPage() {
             <TableDataEditor
               connectionId={selectedConnection.id}
               table={selectedTable}
-              executeQuery={executeQuery}
+              tableListRows={tableListRows}
+              tableSaveChanges={tableSaveChanges}
+              tableTruncate={tableTruncate}
+              tableFkLookup={tableFkLookup}
+              onOpenRelatedTable={(schemaName, tableName) =>
+                setSelectedTableKey(`${schemaName}.${tableName}`)
+              }
             />
           ) : (
             <div className="h-full flex items-center justify-center px-4">

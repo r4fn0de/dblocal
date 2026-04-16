@@ -3,6 +3,7 @@ use crate::models::connection::{Connection, SslMode};
 use crate::store;
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
+use sqlx::PgPool;
 use sqlx::Column;
 use sqlx::Row;
 use sqlx::TypeInfo;
@@ -11,6 +12,7 @@ use tauri::AppHandle;
 use tauri::State;
 use tokio::sync::Mutex;
 use uuid::Uuid;
+use std::collections::HashMap;
 
 /// Metadados de uma coluna do resultado da query.
 #[derive(Debug, Serialize)]
@@ -46,10 +48,11 @@ pub struct SchemaIndex {
 }
 
 /// Chave estrangeira (Schema Browser).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Clone)]
 pub struct SchemaForeignKey {
   pub name: String,
   pub column_name: String,
+  pub referenced_schema: String,
   pub referenced_table: String,
   pub referenced_column: String,
 }
@@ -69,6 +72,120 @@ pub struct SchemaTable {
 pub struct DatabaseSchema {
   pub schemas: Vec<String>,
   pub tables: Vec<SchemaTable>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct TableRef {
+  #[serde(rename = "connectionId")]
+  pub connection_id: String,
+  pub schema: String,
+  pub table: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct TableSort {
+  pub column: String,
+  pub direction: String,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct TableFilter {
+  pub column: String,
+  pub operator: String,
+  pub value: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListRowsInput {
+  #[serde(rename = "tableRef")]
+  pub table_ref: TableRef,
+  pub page: usize,
+  #[serde(rename = "pageSize")]
+  pub page_size: usize,
+  pub sort: Vec<TableSort>,
+  pub filters: Vec<TableFilter>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TablePageInfo {
+  pub page: usize,
+  #[serde(rename = "pageSize")]
+  pub page_size: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TableRowsResponse {
+  pub columns: Vec<ColumnMeta>,
+  pub rows: Vec<HashMap<String, serde_json::Value>>,
+  #[serde(rename = "primaryKey")]
+  pub primary_key: Vec<String>,
+  #[serde(rename = "foreignKeys")]
+  pub foreign_keys: Vec<SchemaForeignKey>,
+  #[serde(rename = "pageInfo")]
+  pub page_info: TablePageInfo,
+  #[serde(rename = "totalEstimate")]
+  pub total_estimate: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TableUpdateChange {
+  #[serde(rename = "primaryKey")]
+  pub primary_key: HashMap<String, serde_json::Value>,
+  pub changes: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TableDeleteChange {
+  #[serde(rename = "primaryKey")]
+  pub primary_key: HashMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveChangesInput {
+  #[serde(rename = "tableRef")]
+  pub table_ref: TableRef,
+  pub inserts: Vec<HashMap<String, serde_json::Value>>,
+  pub updates: Vec<TableUpdateChange>,
+  pub deletes: Vec<TableDeleteChange>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SaveChangesResponse {
+  pub inserted: usize,
+  pub updated: usize,
+  pub deleted: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FkLookupInput {
+  #[serde(rename = "tableRef")]
+  pub table_ref: TableRef,
+  pub column: String,
+  pub query: String,
+  pub page: usize,
+  #[serde(rename = "pageSize")]
+  pub page_size: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FkLookupOption {
+  pub value: serde_json::Value,
+  pub label: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FkLookupResponse {
+  pub options: Vec<FkLookupOption>,
+  #[serde(rename = "hasMore")]
+  pub has_more: bool,
+}
+
+#[derive(Debug, Clone)]
+struct TableContext {
+  columns: Vec<(String, String)>,
+  column_type_map: HashMap<String, String>,
+  primary_key: Vec<String>,
+  foreign_keys: Vec<SchemaForeignKey>,
 }
 
 /// Estado compartilhado para gerenciar pools de conexão.
@@ -92,6 +209,199 @@ impl Default for ConnectionState {
   }
 }
 
+fn quote_identifier(input: &str) -> String {
+  format!("\"{}\"", input.replace('"', "\"\""))
+}
+
+fn quote_qualified_table(schema: &str, table: &str) -> String {
+  format!("{}.{}", quote_identifier(schema), quote_identifier(table))
+}
+
+fn value_to_text(value: &serde_json::Value) -> String {
+  match value {
+    serde_json::Value::Null => "NULL".to_string(),
+    serde_json::Value::Bool(v) => {
+      if *v { "TRUE".to_string() } else { "FALSE".to_string() }
+    }
+    serde_json::Value::Number(v) => v.to_string(),
+    serde_json::Value::String(v) => format!("'{}'", v.replace('\'', "''")),
+    serde_json::Value::Array(v) => format!("'{}'::jsonb", serde_json::Value::Array(v.clone()).to_string().replace('\'', "''")),
+    serde_json::Value::Object(v) => format!("'{}'::jsonb", serde_json::Value::Object(v.clone()).to_string().replace('\'', "''")),
+  }
+}
+
+fn typed_value_literal(value: &serde_json::Value, type_name: &str) -> String {
+  if value.is_null() {
+    return "NULL".to_string();
+  }
+
+  let normalized = type_name.to_ascii_lowercase();
+  if normalized.contains("json") {
+    return match value {
+      serde_json::Value::String(v) => {
+        format!("'{}'::jsonb", v.replace('\'', "''"))
+      }
+      _ => format!("'{}'::jsonb", value.to_string().replace('\'', "''")),
+    };
+  }
+
+  if normalized.contains("int")
+    || normalized.contains("numeric")
+    || normalized.contains("decimal")
+    || normalized.contains("double")
+    || normalized.contains("real")
+    || normalized.contains("float")
+    || normalized.contains("serial")
+  {
+    if let Some(v) = value.as_i64() {
+      return v.to_string();
+    }
+    if let Some(v) = value.as_u64() {
+      return v.to_string();
+    }
+    if let Some(v) = value.as_f64() {
+      return v.to_string();
+    }
+  }
+
+  if normalized.contains("bool") {
+    if let Some(v) = value.as_bool() {
+      return if v { "TRUE".to_string() } else { "FALSE".to_string() };
+    }
+  }
+
+  if let Some(v) = value.as_str() {
+    return format!("'{}'", v.replace('\'', "''"));
+  }
+
+  value_to_text(value)
+}
+
+fn ensure_column_exists(context: &TableContext, column: &str) -> Result<(), AppError> {
+  if context.column_type_map.contains_key(column) {
+    Ok(())
+  } else {
+    Err(AppError::from(format!("VALIDATION_ERROR: Unknown column `{column}`")))
+  }
+}
+
+async fn get_or_create_pool(
+  app: &AppHandle,
+  state: &State<'_, ConnectionState>,
+  connection_id: &str,
+) -> Result<PgPool, AppError> {
+  let mut pools = state.pools.lock().await;
+  if !pools.contains_key(connection_id) {
+    let connection = store::get_connection(app, connection_id)?;
+    let pool = PgPoolOptions::new()
+      .max_connections(5)
+      .acquire_timeout(std::time::Duration::from_secs(30))
+      .connect(&connection.connection_string())
+      .await?;
+    pools.insert(connection_id.to_string(), pool);
+  }
+
+  pools
+    .get(connection_id)
+    .cloned()
+    .ok_or_else(|| AppError::from(format!("Pool not found for connection: {connection_id}")))
+}
+
+async fn load_table_context(
+  pool: &PgPool,
+  schema: &str,
+  table: &str,
+) -> Result<TableContext, AppError> {
+  let column_rows = sqlx::query(
+    "SELECT column_name, data_type
+     FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2
+     ORDER BY ordinal_position",
+  )
+  .bind(schema)
+  .bind(table)
+  .fetch_all(pool)
+  .await?;
+
+  if column_rows.is_empty() {
+    return Err(AppError::from(format!(
+      "VALIDATION_ERROR: Table `{schema}.{table}` not found",
+    )));
+  }
+
+  let mut columns = Vec::new();
+  let mut column_type_map = HashMap::new();
+  for row in column_rows {
+    let name: String = row.try_get("column_name")?;
+    let data_type: String = row.try_get("data_type")?;
+    column_type_map.insert(name.clone(), data_type.clone());
+    columns.push((name, data_type));
+  }
+
+  let pk_rows = sqlx::query(
+    "SELECT a.attname as column_name
+     FROM pg_index i
+     JOIN pg_class t ON t.oid = i.indrelid
+     JOIN pg_namespace n ON n.oid = t.relnamespace
+     JOIN unnest(i.indkey) WITH ORDINALITY AS k(attnum, ordinality) ON true
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+     WHERE i.indisprimary = true
+     AND n.nspname = $1
+     AND t.relname = $2
+     ORDER BY k.ordinality",
+  )
+  .bind(schema)
+  .bind(table)
+  .fetch_all(pool)
+  .await?;
+
+  let primary_key = pk_rows
+    .into_iter()
+    .filter_map(|row| row.try_get::<String, _>("column_name").ok())
+    .collect::<Vec<_>>();
+
+  let fk_rows = sqlx::query(
+    "SELECT
+      tc.constraint_name,
+      kcu.column_name,
+      ccu.table_schema AS referenced_schema,
+      ccu.table_name AS referenced_table,
+      ccu.column_name AS referenced_column
+     FROM information_schema.table_constraints tc
+     JOIN information_schema.key_column_usage kcu
+       ON tc.constraint_name = kcu.constraint_name
+      AND tc.table_schema = kcu.table_schema
+     JOIN information_schema.constraint_column_usage ccu
+       ON tc.constraint_name = ccu.constraint_name
+      AND tc.table_schema = ccu.constraint_schema
+     WHERE tc.constraint_type = 'FOREIGN KEY'
+     AND tc.table_schema = $1
+     AND tc.table_name = $2",
+  )
+  .bind(schema)
+  .bind(table)
+  .fetch_all(pool)
+  .await?;
+
+  let foreign_keys = fk_rows
+    .into_iter()
+    .map(|row| SchemaForeignKey {
+      name: row.try_get("constraint_name").unwrap_or_default(),
+      column_name: row.try_get("column_name").unwrap_or_default(),
+      referenced_schema: row.try_get("referenced_schema").unwrap_or_else(|_| schema.to_string()),
+      referenced_table: row.try_get("referenced_table").unwrap_or_default(),
+      referenced_column: row.try_get("referenced_column").unwrap_or_default(),
+    })
+    .collect::<Vec<_>>();
+
+  Ok(TableContext {
+    columns,
+    column_type_map,
+    primary_key,
+    foreign_keys,
+  })
+}
+
 fn decode_row_value(
   row: &sqlx::postgres::PgRow,
   index: usize,
@@ -102,34 +412,107 @@ fn decode_row_value(
   }
 
   let normalized = type_name.to_ascii_lowercase();
-  match normalized.as_str() {
-    "bool" => Ok(serde_json::json!(row.try_get::<bool, _>(index)?)),
-    "int2" => Ok(serde_json::json!(row.try_get::<i16, _>(index)?)),
-    "int4" => Ok(serde_json::json!(row.try_get::<i32, _>(index)?)),
-    "int8" => Ok(serde_json::json!(row.try_get::<i64, _>(index)?)),
-    "float4" => Ok(serde_json::json!(row.try_get::<f32, _>(index)?)),
-    "float8" => Ok(serde_json::json!(row.try_get::<f64, _>(index)?)),
-    "numeric" => Ok(serde_json::json!(row.try_get::<f64, _>(index)?)),
-    "json" | "jsonb" => Ok(row.try_get::<serde_json::Value, _>(index)?),
-    "timestamp" => Ok(serde_json::json!(
-      row.try_get::<chrono::NaiveDateTime, _>(index)?.to_string()
-    )),
-    "timestamptz" => Ok(serde_json::json!(
-      row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)?.to_rfc3339()
-    )),
-    "date" => Ok(serde_json::json!(
-      row.try_get::<chrono::NaiveDate, _>(index)?.to_string()
-    )),
-    "bytea" => {
-      let bytes = row.try_get::<Vec<u8>, _>(index)?;
-      let encoded = bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-      Ok(serde_json::json!(format!("\\x{encoded}")))
-    }
-    _ => Ok(serde_json::json!(row.try_get::<String, _>(index)?)),
+
+  if normalized.contains("json") {
+    return Ok(row.try_get::<serde_json::Value, _>(index)?);
   }
+
+  if normalized == "bool" || normalized.contains("boolean") {
+    return Ok(serde_json::json!(row.try_get::<bool, _>(index)?));
+  }
+
+  if normalized == "int2" || normalized.contains("smallint") {
+    return Ok(serde_json::json!(row.try_get::<i16, _>(index)?));
+  }
+  if normalized == "int4" || normalized == "int" || normalized.contains("integer") {
+    return Ok(serde_json::json!(row.try_get::<i32, _>(index)?));
+  }
+  if normalized == "int8" || normalized.contains("bigint") {
+    return Ok(serde_json::json!(row.try_get::<i64, _>(index)?));
+  }
+
+  if normalized == "float4" || normalized == "real" {
+    return Ok(serde_json::json!(row.try_get::<f32, _>(index)?));
+  }
+  if normalized == "float8" || normalized.contains("double precision") {
+    return Ok(serde_json::json!(row.try_get::<f64, _>(index)?));
+  }
+  if normalized.contains("numeric") || normalized.contains("decimal") {
+    if let Ok(v) = row.try_get::<f64, _>(index) {
+      return Ok(serde_json::json!(v));
+    }
+    if let Ok(v) = row.try_get::<String, _>(index) {
+      return Ok(serde_json::json!(v));
+    }
+  }
+
+  if normalized.contains("timestamp") {
+    if normalized.contains("with time zone") || normalized.contains("timestamptz") {
+      return Ok(serde_json::json!(
+        row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)?.to_rfc3339()
+      ));
+    }
+    return Ok(serde_json::json!(
+      row.try_get::<chrono::NaiveDateTime, _>(index)?.to_string()
+    ));
+  }
+
+  if normalized == "date" {
+    return Ok(serde_json::json!(
+      row.try_get::<chrono::NaiveDate, _>(index)?.to_string()
+    ));
+  }
+
+  if normalized.contains("time") && !normalized.contains("timestamp") {
+    if let Ok(v) = row.try_get::<chrono::NaiveTime, _>(index) {
+      return Ok(serde_json::json!(v.to_string()));
+    }
+    if let Ok(v) = row.try_get::<String, _>(index) {
+      return Ok(serde_json::json!(v));
+    }
+  }
+
+  if normalized.contains("uuid") {
+    return Ok(serde_json::json!(row.try_get::<uuid::Uuid, _>(index)?.to_string()));
+  }
+
+  if normalized == "bytea" {
+    let bytes = row.try_get::<Vec<u8>, _>(index)?;
+    let encoded = bytes
+      .iter()
+      .map(|byte| format!("{byte:02x}"))
+      .collect::<String>();
+    return Ok(serde_json::json!(format!("\\x{encoded}")));
+  }
+
+  if normalized.contains("char")
+    || normalized.contains("text")
+    || normalized == "name"
+    || normalized == "citext"
+  {
+    return Ok(serde_json::json!(row.try_get::<String, _>(index)?));
+  }
+
+  // Resilient fallback chain for less common PG types (inet, interval, enum, etc).
+  if let Ok(v) = row.try_get::<String, _>(index) {
+    return Ok(serde_json::json!(v));
+  }
+  if let Ok(v) = row.try_get::<i64, _>(index) {
+    return Ok(serde_json::json!(v));
+  }
+  if let Ok(v) = row.try_get::<f64, _>(index) {
+    return Ok(serde_json::json!(v));
+  }
+  if let Ok(v) = row.try_get::<bool, _>(index) {
+    return Ok(serde_json::json!(v));
+  }
+  if let Ok(v) = row.try_get::<serde_json::Value, _>(index) {
+    return Ok(v);
+  }
+
+  Err(sqlx::Error::Decode(
+    format!("Unsupported column type `{type_name}` for index {index}").into(),
+  ))
 }
 
 /// Payload aceito pelos comandos que recebem dados de conexão.
@@ -250,25 +633,10 @@ pub async fn execute_query(
   connection_id: String,
   sql: String,
 ) -> Result<QueryResult, AppError> {
-  let mut pools = state.pools.lock().await;
-
-  // Se não tiver pool ativo, cria um.
-  if !pools.contains_key(&connection_id) {
-    let connection = store::get_connection(&app, &connection_id)?;
-    let pool = PgPoolOptions::new()
-      .max_connections(5)
-      .acquire_timeout(std::time::Duration::from_secs(30))
-      .connect(&connection.connection_string())
-      .await?;
-    pools.insert(connection_id.clone(), pool);
-  }
-
-  let pool = pools
-    .get(&connection_id)
-    .ok_or_else(|| AppError::from(format!("Pool not found for connection: {connection_id}")))?;
+  let pool = get_or_create_pool(&app, &state, &connection_id).await?;
 
   // Executa a query.
-  let rows = sqlx::query(&sql).fetch_all(pool).await?;
+  let rows = sqlx::query(&sql).fetch_all(&pool).await?;
 
   if rows.is_empty() {
     return Ok(QueryResult {
@@ -317,22 +685,7 @@ pub async fn get_schema_command(
   state: State<'_, ConnectionState>,
   connection_id: String,
 ) -> Result<DatabaseSchema, AppError> {
-  let mut pools = state.pools.lock().await;
-
-  // Cria pool se não existir
-  if !pools.contains_key(&connection_id) {
-    let connection = store::get_connection(&app, &connection_id)?;
-    let pool = PgPoolOptions::new()
-      .max_connections(2)
-      .acquire_timeout(std::time::Duration::from_secs(30))
-      .connect(&connection.connection_string())
-      .await?;
-    pools.insert(connection_id.clone(), pool);
-  }
-
-  let pool = pools.get(&connection_id).ok_or_else(|| {
-    AppError::from(format!("Pool not found for connection: {connection_id}"))
-  })?;
+  let pool = get_or_create_pool(&app, &state, &connection_id).await?;
 
   // Lista schemas (excluindo system schemas)
   let schemas: Vec<String> = sqlx::query_scalar(
@@ -341,7 +694,7 @@ pub async fn get_schema_command(
      AND schema_name NOT LIKE 'pg_%'
      ORDER BY schema_name"
   )
-  .fetch_all(pool)
+  .fetch_all(&pool)
   .await?;
 
   // Lista tabelas com suas informações
@@ -353,7 +706,7 @@ pub async fn get_schema_command(
      AND table_schema NOT LIKE 'pg_%'
      ORDER BY table_schema, table_name"
   )
-  .fetch_all(pool)
+  .fetch_all(&pool)
   .await?;
 
   let mut tables = Vec::new();
@@ -371,7 +724,7 @@ pub async fn get_schema_command(
     )
     .bind(&schema)
     .bind(&table_name)
-    .fetch_all(pool)
+    .fetch_all(&pool)
     .await?;
 
     let mut columns = Vec::new();
@@ -401,7 +754,7 @@ pub async fn get_schema_command(
     )
     .bind(&table_name)
     .bind(&schema)
-    .fetch_all(pool)
+    .fetch_all(&pool)
     .await
     .unwrap_or_default();
 
@@ -421,6 +774,7 @@ pub async fn get_schema_command(
       "SELECT
         tc.constraint_name,
         kcu.column_name,
+        ccu.table_schema AS referenced_schema,
         ccu.table_name AS referenced_table,
         ccu.column_name AS referenced_column
        FROM information_schema.table_constraints tc
@@ -434,7 +788,7 @@ pub async fn get_schema_command(
     )
     .bind(&schema)
     .bind(&table_name)
-    .fetch_all(pool)
+    .fetch_all(&pool)
     .await
     .unwrap_or_default();
 
@@ -443,6 +797,7 @@ pub async fn get_schema_command(
       foreign_keys.push(SchemaForeignKey {
         name: fk_row.try_get("constraint_name")?,
         column_name: fk_row.try_get("column_name")?,
+        referenced_schema: fk_row.try_get("referenced_schema").unwrap_or_else(|_| schema.clone()),
         referenced_table: fk_row.try_get("referenced_table")?,
         referenced_column: fk_row.try_get("referenced_column")?,
       });
@@ -458,6 +813,372 @@ pub async fn get_schema_command(
   }
 
   Ok(DatabaseSchema { schemas, tables })
+}
+
+#[tauri::command]
+pub async fn table_list_rows(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  input: ListRowsInput,
+) -> Result<TableRowsResponse, AppError> {
+  let pool = get_or_create_pool(&app, &state, &input.table_ref.connection_id).await?;
+  let context = load_table_context(&pool, &input.table_ref.schema, &input.table_ref.table).await?;
+
+  for sort in &input.sort {
+    ensure_column_exists(&context, &sort.column)?;
+  }
+  for filter in &input.filters {
+    ensure_column_exists(&context, &filter.column)?;
+  }
+
+  let where_clauses = input
+    .filters
+    .iter()
+    .map(|filter| {
+      let col = quote_identifier(&filter.column);
+      let op = filter.operator.to_ascii_lowercase();
+      let value_literal = filter
+        .value
+        .as_ref()
+        .map_or_else(|| "NULL".to_string(), value_to_text);
+
+      let expr = match op.as_str() {
+        "eq" => format!("{col} = {value_literal}"),
+        "neq" => format!("{col} <> {value_literal}"),
+        "contains" => format!("{col}::text ILIKE '%{}%'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
+        "starts_with" => format!("{col}::text ILIKE '{}%'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
+        "ends_with" => format!("{col}::text ILIKE '%{}'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
+        "gt" => format!("{col} > {value_literal}"),
+        "gte" => format!("{col} >= {value_literal}"),
+        "lt" => format!("{col} < {value_literal}"),
+        "lte" => format!("{col} <= {value_literal}"),
+        "is_null" => format!("{col} IS NULL"),
+        "is_not_null" => format!("{col} IS NOT NULL"),
+        _ => {
+          return Err(AppError::from(format!(
+            "VALIDATION_ERROR: Unsupported filter operator `{}`",
+            filter.operator
+          )))
+        }
+      };
+      Ok(expr)
+    })
+    .collect::<Result<Vec<_>, AppError>>()?;
+
+  let where_sql = if where_clauses.is_empty() {
+    String::new()
+  } else {
+    format!(" WHERE {}", where_clauses.join(" AND "))
+  };
+
+  let sort_sql = if input.sort.is_empty() {
+    if context.primary_key.is_empty() {
+      String::new()
+    } else {
+      format!(
+        " ORDER BY {}",
+        context
+          .primary_key
+          .iter()
+          .map(|col| quote_identifier(col))
+          .collect::<Vec<_>>()
+          .join(", ")
+      )
+    }
+  } else {
+    let values = input
+      .sort
+      .iter()
+      .map(|sort| {
+        let direction = if sort.direction.eq_ignore_ascii_case("desc") {
+          "DESC"
+        } else {
+          "ASC"
+        };
+        format!("{} {direction}", quote_identifier(&sort.column))
+      })
+      .collect::<Vec<_>>();
+    format!(" ORDER BY {}", values.join(", "))
+  };
+
+  let columns_sql = context
+    .columns
+    .iter()
+    .map(|(name, _)| quote_identifier(name))
+    .collect::<Vec<_>>()
+    .join(", ");
+
+  let table_sql = quote_qualified_table(&input.table_ref.schema, &input.table_ref.table);
+  let offset = input.page.saturating_mul(input.page_size);
+
+  let data_sql = format!(
+    "SELECT {columns_sql} FROM {table_sql}{where_sql}{sort_sql} LIMIT {} OFFSET {offset}",
+    input.page_size
+  );
+
+  let count_sql = format!("SELECT COUNT(*) as total FROM {table_sql}{where_sql}");
+
+  let rows = sqlx::query(&data_sql).fetch_all(&pool).await?;
+  let count_row = sqlx::query(&count_sql).fetch_one(&pool).await?;
+  let total_estimate: i64 = count_row.try_get("total")?;
+
+  let columns = context
+    .columns
+    .iter()
+    .map(|(name, data_type)| ColumnMeta {
+      name: name.clone(),
+      type_name: data_type.clone(),
+    })
+    .collect::<Vec<_>>();
+
+  let mut parsed_rows = Vec::with_capacity(rows.len());
+  for row in rows {
+    let mut item = HashMap::new();
+    for (index, col) in columns.iter().enumerate() {
+      let value = decode_row_value(&row, index, &col.type_name)?;
+      item.insert(col.name.clone(), value);
+    }
+    parsed_rows.push(item);
+  }
+
+  Ok(TableRowsResponse {
+    columns,
+    rows: parsed_rows,
+    primary_key: context.primary_key,
+    foreign_keys: context.foreign_keys,
+    page_info: TablePageInfo {
+      page: input.page,
+      page_size: input.page_size,
+    },
+    total_estimate: usize::try_from(total_estimate).unwrap_or(0),
+  })
+}
+
+#[tauri::command]
+pub async fn table_save_changes(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  input: SaveChangesInput,
+) -> Result<SaveChangesResponse, AppError> {
+  let pool = get_or_create_pool(&app, &state, &input.table_ref.connection_id).await?;
+  let context = load_table_context(&pool, &input.table_ref.schema, &input.table_ref.table).await?;
+  let table_sql = quote_qualified_table(&input.table_ref.schema, &input.table_ref.table);
+  let mut tx = pool.begin().await?;
+
+  for insert in &input.inserts {
+    for column in insert.keys() {
+      ensure_column_exists(&context, column)?;
+    }
+    let columns = insert.keys().collect::<Vec<_>>();
+    let sql = if columns.is_empty() {
+      format!("INSERT INTO {table_sql} DEFAULT VALUES")
+    } else {
+      let fields = columns
+        .iter()
+        .map(|column| quote_identifier(column))
+        .collect::<Vec<_>>()
+        .join(", ");
+      let values = columns
+        .iter()
+        .map(|column| {
+          let type_name = context
+            .column_type_map
+            .get(*column)
+            .cloned()
+            .unwrap_or_else(|| "text".to_string());
+          typed_value_literal(insert.get(*column).unwrap_or(&serde_json::Value::Null), &type_name)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+
+      format!("INSERT INTO {table_sql} ({fields}) VALUES ({values})")
+    };
+    sqlx::query(&sql).execute(&mut *tx).await?;
+  }
+
+  for update in &input.updates {
+    if context.primary_key.is_empty() {
+      return Err(AppError::from("VALIDATION_ERROR: Cannot update rows on tables without primary key"));
+    }
+    for pk in &context.primary_key {
+      if !update.primary_key.contains_key(pk) {
+        return Err(AppError::from(format!(
+          "VALIDATION_ERROR: Missing primary key column `{pk}` in update",
+        )));
+      }
+    }
+
+    if update.changes.is_empty() {
+      continue;
+    }
+
+    for column in update.changes.keys() {
+      ensure_column_exists(&context, column)?;
+    }
+
+    let set_sql = update
+      .changes
+      .iter()
+      .map(|(column, value)| {
+        let type_name = context
+          .column_type_map
+          .get(column)
+          .cloned()
+          .unwrap_or_else(|| "text".to_string());
+        format!(
+          "{} = {}",
+          quote_identifier(column),
+          typed_value_literal(value, &type_name)
+        )
+      })
+      .collect::<Vec<_>>()
+      .join(", ");
+
+    let where_sql = context
+      .primary_key
+      .iter()
+      .map(|column| {
+        let value = update
+          .primary_key
+          .get(column)
+          .cloned()
+          .unwrap_or(serde_json::Value::Null);
+        if value.is_null() {
+          format!("{} IS NULL", quote_identifier(column))
+        } else {
+          format!("{} = {}", quote_identifier(column), value_to_text(&value))
+        }
+      })
+      .collect::<Vec<_>>()
+      .join(" AND ");
+
+    let sql = format!("UPDATE {table_sql} SET {set_sql} WHERE {where_sql}");
+    sqlx::query(&sql).execute(&mut *tx).await?;
+  }
+
+  for delete in &input.deletes {
+    if context.primary_key.is_empty() {
+      return Err(AppError::from("VALIDATION_ERROR: Cannot delete rows on tables without primary key"));
+    }
+    for pk in &context.primary_key {
+      if !delete.primary_key.contains_key(pk) {
+        return Err(AppError::from(format!(
+          "VALIDATION_ERROR: Missing primary key column `{pk}` in delete",
+        )));
+      }
+    }
+
+    let where_sql = context
+      .primary_key
+      .iter()
+      .map(|column| {
+        let value = delete
+          .primary_key
+          .get(column)
+          .cloned()
+          .unwrap_or(serde_json::Value::Null);
+        if value.is_null() {
+          format!("{} IS NULL", quote_identifier(column))
+        } else {
+          format!("{} = {}", quote_identifier(column), value_to_text(&value))
+        }
+      })
+      .collect::<Vec<_>>()
+      .join(" AND ");
+
+    let sql = format!("DELETE FROM {table_sql} WHERE {where_sql}");
+    sqlx::query(&sql).execute(&mut *tx).await?;
+  }
+
+  tx.commit().await?;
+
+  Ok(SaveChangesResponse {
+    inserted: input.inserts.len(),
+    updated: input.updates.len(),
+    deleted: input.deletes.len(),
+  })
+}
+
+#[tauri::command]
+pub async fn table_truncate(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  table_ref: TableRef,
+) -> Result<(), AppError> {
+  let pool = get_or_create_pool(&app, &state, &table_ref.connection_id).await?;
+  let _context = load_table_context(&pool, &table_ref.schema, &table_ref.table).await?;
+  let sql = format!(
+    "TRUNCATE TABLE {}",
+    quote_qualified_table(&table_ref.schema, &table_ref.table)
+  );
+  sqlx::query(&sql).execute(&pool).await?;
+  Ok(())
+}
+
+#[tauri::command]
+pub async fn table_fk_lookup(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  input: FkLookupInput,
+) -> Result<FkLookupResponse, AppError> {
+  let pool = get_or_create_pool(&app, &state, &input.table_ref.connection_id).await?;
+  let context = load_table_context(&pool, &input.table_ref.schema, &input.table_ref.table).await?;
+
+  let fk = context
+    .foreign_keys
+    .iter()
+    .find(|item| item.column_name == input.column)
+    .ok_or_else(|| AppError::from(format!("VALIDATION_ERROR: Column `{}` is not a foreign key", input.column)))?;
+
+  let lookup_rows = sqlx::query(
+    "SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2",
+  )
+  .bind(&fk.referenced_schema)
+  .bind(&fk.referenced_table)
+  .fetch_all(&pool)
+  .await?;
+
+  let mut label_column = fk.referenced_column.clone();
+  for preferred in ["name", "title", "email", "slug"] {
+    if lookup_rows
+      .iter()
+      .any(|row| row.try_get::<String, _>("column_name").ok().as_deref() == Some(preferred))
+    {
+      label_column = preferred.to_string();
+      break;
+    }
+  }
+
+  let offset = input.page.saturating_mul(input.page_size);
+  let q = input.query.replace('\'', "''");
+  let table_sql = quote_qualified_table(&fk.referenced_schema, &fk.referenced_table);
+  let value_col = quote_identifier(&fk.referenced_column);
+  let label_col = quote_identifier(&label_column);
+  let sql = format!(
+    "SELECT {value_col} as fk_value, {label_col}::text as fk_label
+     FROM {table_sql}
+     WHERE {label_col}::text ILIKE '%{q}%'
+     ORDER BY {label_col}::text ASC
+     LIMIT {} OFFSET {offset}",
+    input.page_size + 1
+  );
+
+  let rows = sqlx::query(&sql).fetch_all(&pool).await?;
+  let has_more = rows.len() > input.page_size;
+  let mut options = Vec::new();
+  for (index, row) in rows.into_iter().enumerate() {
+    if index >= input.page_size {
+      break;
+    }
+    let value_type = row.columns()[0].type_info().name().to_string();
+    let value = decode_row_value(&row, 0, &value_type).unwrap_or(serde_json::Value::Null);
+    let label: String = row.try_get("fk_label").unwrap_or_default();
+    options.push(FkLookupOption { value, label });
+  }
+
+  Ok(FkLookupResponse { options, has_more })
 }
 
 #[cfg(test)]

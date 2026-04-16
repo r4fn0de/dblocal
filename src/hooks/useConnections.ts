@@ -4,7 +4,14 @@ import type {
   Connection,
   ConnectionInput,
   DatabaseSchema,
+  FkLookupInput,
+  FkLookupResponse,
+  ListRowsInput,
   QueryResult,
+  SaveChangesInput,
+  SaveChangesResponse,
+  TableRowsResponse,
+  TableRef,
 } from "@/lib/types";
 
 interface UseConnectionsReturn {
@@ -18,6 +25,10 @@ interface UseConnectionsReturn {
   getConnection: (id: string) => Promise<Connection | null>;
   executeQuery: (connectionId: string, sql: string) => Promise<QueryResult>;
   getSchema: (connectionId: string) => Promise<DatabaseSchema>;
+  tableListRows: (input: ListRowsInput) => Promise<TableRowsResponse>;
+  tableSaveChanges: (input: SaveChangesInput) => Promise<SaveChangesResponse>;
+  tableTruncate: (tableRef: TableRef) => Promise<void>;
+  tableFkLookup: (input: FkLookupInput) => Promise<FkLookupResponse>;
 }
 
 export function useConnections(): UseConnectionsReturn {
@@ -133,6 +144,55 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  const tableListRows = useCallback(
+    async (input: ListRowsInput): Promise<TableRowsResponse> => {
+      try {
+        return await invoke<TableRowsResponse>("table_list_rows", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to list table rows",
+        );
+      }
+    },
+    [],
+  );
+
+  const tableSaveChanges = useCallback(
+    async (input: SaveChangesInput): Promise<SaveChangesResponse> => {
+      try {
+        return await invoke<SaveChangesResponse>("table_save_changes", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to save table changes",
+        );
+      }
+    },
+    [],
+  );
+
+  const tableTruncate = useCallback(async (tableRef: TableRef): Promise<void> => {
+    try {
+      await invoke("table_truncate", { tableRef });
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? err.message : "Failed to truncate table",
+      );
+    }
+  }, []);
+
+  const tableFkLookup = useCallback(
+    async (input: FkLookupInput): Promise<FkLookupResponse> => {
+      try {
+        return await invoke<FkLookupResponse>("table_fk_lookup", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to lookup foreign keys",
+        );
+      }
+    },
+    [],
+  );
+
   return {
     connections,
     isLoading,
@@ -144,5 +204,9 @@ export function useConnections(): UseConnectionsReturn {
     getConnection,
     executeQuery,
     getSchema,
+    tableListRows,
+    tableSaveChanges,
+    tableTruncate,
+    tableFkLookup,
   };
 }

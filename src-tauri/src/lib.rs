@@ -5,7 +5,8 @@ pub mod store;
 
 use commands::connection::{
   delete_connection_command, execute_query, get_connection_command, get_schema_command,
-  list_connections_command, save_connection_command, test_connection, ConnectionState,
+  list_connections_command, save_connection_command, table_fk_lookup, table_list_rows,
+  table_save_changes, table_truncate, test_connection, ConnectionState,
 };
 use tauri::Manager;
 
@@ -47,7 +48,11 @@ pub fn run() -> Result<(), tauri::Error> {
       get_connection_command,
       delete_connection_command,
       execute_query,
-      get_schema_command
+      get_schema_command,
+      table_list_rows,
+      table_save_changes,
+      table_truncate,
+      table_fk_lookup
     ])
     .run(tauri::generate_context!())
 }

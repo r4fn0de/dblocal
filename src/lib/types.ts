@@ -51,6 +51,7 @@ export interface SchemaIndex {
 export interface SchemaForeignKey {
   name: string;
   column_name: string;
+  referenced_schema?: string;
   referenced_table: string;
   referenced_column: string;
 }
@@ -66,4 +67,102 @@ export interface SchemaTable {
 export interface DatabaseSchema {
   schemas: string[];
   tables: SchemaTable[];
+}
+
+export interface TableRef {
+  connectionId: string;
+  schema: string;
+  table: string;
+}
+
+export interface TableSort {
+  column: string;
+  direction: "asc" | "desc";
+}
+
+export interface TableFilter {
+  column: string;
+  operator:
+    | "eq"
+    | "neq"
+    | "contains"
+    | "starts_with"
+    | "ends_with"
+    | "gt"
+    | "gte"
+    | "lt"
+    | "lte"
+    | "is_null"
+    | "is_not_null";
+  value?: unknown;
+}
+
+export interface ListRowsInput {
+  tableRef: TableRef;
+  page: number;
+  pageSize: number;
+  sort: TableSort[];
+  filters: TableFilter[];
+}
+
+export interface TablePageInfo {
+  page: number;
+  pageSize: number;
+}
+
+export interface TableForeignKeyMeta {
+  name: string;
+  column_name: string;
+  referenced_schema: string;
+  referenced_table: string;
+  referenced_column: string;
+}
+
+export interface TableRowsResponse {
+  columns: ColumnMeta[];
+  rows: Record<string, unknown>[];
+  primaryKey: string[];
+  foreignKeys: TableForeignKeyMeta[];
+  pageInfo: TablePageInfo;
+  totalEstimate: number;
+}
+
+export interface TableUpdateChange {
+  primaryKey: Record<string, unknown>;
+  changes: Record<string, unknown>;
+}
+
+export interface TableDeleteChange {
+  primaryKey: Record<string, unknown>;
+}
+
+export interface SaveChangesInput {
+  tableRef: TableRef;
+  inserts: Record<string, unknown>[];
+  updates: TableUpdateChange[];
+  deletes: TableDeleteChange[];
+}
+
+export interface SaveChangesResponse {
+  inserted: number;
+  updated: number;
+  deleted: number;
+}
+
+export interface FkLookupInput {
+  tableRef: TableRef;
+  column: string;
+  query: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface FkLookupOption {
+  value: unknown;
+  label: string;
+}
+
+export interface FkLookupResponse {
+  options: FkLookupOption[];
+  hasMore: boolean;
 }
