@@ -54,7 +54,7 @@ export function Home() {
   };
 
   return (
-    <div className="min-h-screen p-6 bg-background">
+    <div className="min-h-full p-6 bg-background">
       <div className="max-w-2xl mx-auto">
         <header className="mb-8 flex items-start justify-between">
           <div>

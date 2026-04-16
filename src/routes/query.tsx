@@ -83,7 +83,7 @@ export function QueryPage() {
   };
 
   return (
-    <div className="h-screen flex">
+    <div className="h-full flex">
       {/* Schema Browser Sidebar */}
       <div className="w-72 border-r bg-muted/50 flex flex-col">
         <SchemaBrowser

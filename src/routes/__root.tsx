@@ -7,6 +7,7 @@ import {
 
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { TitleBar } from "@/components/TitleBar";
 
 import appCss from "../styles.css?url";
 
@@ -19,7 +20,12 @@ export const RootComponent: React.FC = () => {
       <body className="antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
           <TooltipProvider>
-            <Outlet />
+            {/* Custom TitleBar - System Aware */}
+            <TitleBar />
+            {/* Content area - adjusts based on platform */}
+            <div className="h-[calc(100vh-2rem)] overflow-auto relative">
+              <Outlet />
+            </div>
           </TooltipProvider>
         </ThemeProvider>
         <Scripts />

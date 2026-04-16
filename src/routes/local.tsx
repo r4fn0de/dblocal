@@ -80,7 +80,7 @@ export function LocalDbPage() {
 
   if (isLoading) {
     return (
-      <div className="h-screen flex items-center justify-center">
+      <div className="h-full flex items-center justify-center">
         <div className="text-center">
           <Loader2 className="h-8 w-8 animate-spin mx-auto mb-4 text-muted-foreground" />
           <p className="text-muted-foreground">Initializing PGlite...</p>
@@ -91,7 +91,7 @@ export function LocalDbPage() {
 
   if (error) {
     return (
-      <div className="h-screen flex items-center justify-center">
+      <div className="h-full flex items-center justify-center">
         <div className="text-center max-w-md">
           <Database className="h-12 w-12 mx-auto mb-4 text-destructive" />
           <h2 className="text-lg font-semibold mb-2">Failed to initialize</h2>
@@ -105,7 +105,7 @@ export function LocalDbPage() {
   }
 
   return (
-    <div className="h-screen flex flex-col">
+    <div className="h-full flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b bg-card">
         <div className="flex items-center gap-4">
