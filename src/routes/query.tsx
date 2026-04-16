@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { SqlEditor } from "@/components/SqlEditor";
 import { SchemaBrowser } from "@/components/SchemaBrowser";
+import { SqlEditor } from "@/components/SqlEditor";
 import { useConnections } from "@/hooks/useConnections";
 import type { DatabaseSchema, QueryResult } from "@/lib/types";
 
 export function QueryPage() {
+  const { connectionId: preselectedConnectionId } = Route.useSearch();
   const { connections, executeQuery, getSchema } = useConnections();
   const [selectedConnection, setSelectedConnection] = useState<string | null>(
     null,
@@ -18,6 +19,18 @@ export function QueryPage() {
   const [schema, setSchema] = useState<DatabaseSchema | null>(null);
   const [isLoadingSchema, setIsLoadingSchema] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!preselectedConnectionId || selectedConnection) return;
+
+    const hasConnection = connections.some(
+      (connection) => connection.id === preselectedConnectionId,
+    );
+
+    if (hasConnection) {
+      setSelectedConnection(preselectedConnectionId);
+    }
+  }, [connections, preselectedConnectionId, selectedConnection]);
 
   // Load schema when connection changes
   useEffect(() => {
@@ -113,5 +126,9 @@ export function QueryPage() {
 }
 
 export const Route = createFileRoute("/query")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    connectionId:
+      typeof search.connectionId === "string" ? search.connectionId : undefined,
+  }),
   component: QueryPage,
 });
