@@ -26,6 +26,50 @@ pub struct QueryResult {
   pub row_count: usize,
 }
 
+/// Coluna de uma tabela (Schema Browser).
+#[derive(Debug, Serialize)]
+pub struct SchemaColumn {
+  pub name: String,
+  pub data_type: String,
+  pub is_nullable: bool,
+  pub column_default: Option<String>,
+}
+
+/// Índice de uma tabela (Schema Browser).
+#[derive(Debug, Serialize)]
+pub struct SchemaIndex {
+  pub name: String,
+  pub is_unique: bool,
+  pub is_primary: bool,
+  pub column_names: Vec<String>,
+}
+
+/// Chave estrangeira (Schema Browser).
+#[derive(Debug, Serialize)]
+pub struct SchemaForeignKey {
+  pub name: String,
+  pub column_name: String,
+  pub referenced_table: String,
+  pub referenced_column: String,
+}
+
+/// Tabela no schema (Schema Browser).
+#[derive(Debug, Serialize)]
+pub struct SchemaTable {
+  pub name: String,
+  pub schema: String,
+  pub columns: Vec<SchemaColumn>,
+  pub indexes: Vec<SchemaIndex>,
+  pub foreign_keys: Vec<SchemaForeignKey>,
+}
+
+/// Schema do banco de dados.
+#[derive(Debug, Serialize)]
+pub struct DatabaseSchema {
+  pub schemas: Vec<String>,
+  pub tables: Vec<SchemaTable>,
+}
+
 /// Estado compartilhado para gerenciar pools de conexão.
 pub struct ConnectionState {
   /// Cache de pools de conexão ativos (connection_id -> pool).
@@ -223,6 +267,156 @@ pub async fn execute_query(
     rows: result_rows,
     row_count,
   })
+}
+
+/// Busca o schema completo do banco de dados (tabelas, colunas, índices, FKs).
+#[tauri::command]
+pub async fn get_schema_command(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  connection_id: String,
+) -> Result<DatabaseSchema, AppError> {
+  let mut pools = state.pools.lock().await;
+
+  // Cria pool se não existir
+  if !pools.contains_key(&connection_id) {
+    let connection = store::get_connection(&app, &connection_id)?;
+    let pool = PgPoolOptions::new()
+      .max_connections(2)
+      .acquire_timeout(std::time::Duration::from_secs(30))
+      .connect(&connection.connection_string())
+      .await?;
+    pools.insert(connection_id.clone(), pool);
+  }
+
+  let pool = pools.get(&connection_id).ok_or_else(|| {
+    AppError::from(format!("Pool not found for connection: {connection_id}"))
+  })?;
+
+  // Lista schemas (excluindo system schemas)
+  let schemas: Vec<String> = sqlx::query_scalar(
+    "SELECT schema_name FROM information_schema.schemata
+     WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+     AND schema_name NOT LIKE 'pg_%'
+     ORDER BY schema_name"
+  )
+  .fetch_all(pool)
+  .await?;
+
+  // Lista tabelas com suas informações
+  let table_rows = sqlx::query(
+    "SELECT table_schema, table_name
+     FROM information_schema.tables
+     WHERE table_type = 'BASE TABLE'
+     AND table_schema NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+     AND table_schema NOT LIKE 'pg_%'
+     ORDER BY table_schema, table_name"
+  )
+  .fetch_all(pool)
+  .await?;
+
+  let mut tables = Vec::new();
+
+  for table_row in table_rows {
+    let schema: String = table_row.try_get("table_schema")?;
+    let table_name: String = table_row.try_get("table_name")?;
+
+    // Busca colunas da tabela
+    let column_rows = sqlx::query(
+      "SELECT column_name, data_type, is_nullable, column_default
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2
+       ORDER BY ordinal_position"
+    )
+    .bind(&schema)
+    .bind(&table_name)
+    .fetch_all(pool)
+    .await?;
+
+    let mut columns = Vec::new();
+    for col_row in column_rows {
+      columns.push(SchemaColumn {
+        name: col_row.try_get("column_name")?,
+        data_type: col_row.try_get("data_type")?,
+        is_nullable: col_row.try_get::<String, _>("is_nullable")? == "YES",
+        column_default: col_row.try_get("column_default").ok(),
+      });
+    }
+
+    // Busca índices
+    let index_rows = sqlx::query(
+      "SELECT
+        i.relname as index_name,
+        ix.indisunique as is_unique,
+        ix.indisprimary as is_primary,
+        array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) as column_names
+       FROM pg_index ix
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+       WHERE t.relname = $1
+       AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2)
+       GROUP BY i.relname, ix.indisunique, ix.indisprimary"
+    )
+    .bind(&table_name)
+    .bind(&schema)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    let mut indexes = Vec::new();
+    for idx_row in index_rows {
+      let col_names: Vec<String> = idx_row.try_get("column_names")?;
+      indexes.push(SchemaIndex {
+        name: idx_row.try_get("index_name")?,
+        is_unique: idx_row.try_get("is_unique")?,
+        is_primary: idx_row.try_get("is_primary")?,
+        column_names: col_names,
+      });
+    }
+
+    // Busca foreign keys
+    let fk_rows = sqlx::query(
+      "SELECT
+        tc.constraint_name,
+        kcu.column_name,
+        ccu.table_name AS referenced_table,
+        ccu.column_name AS referenced_column
+       FROM information_schema.table_constraints tc
+       JOIN information_schema.key_column_usage kcu
+         ON tc.constraint_name = kcu.constraint_name
+       JOIN information_schema.constraint_column_usage ccu
+         ON tc.constraint_name = ccu.constraint_name
+       WHERE tc.constraint_type = 'FOREIGN KEY'
+       AND tc.table_schema = $1
+       AND tc.table_name = $2"
+    )
+    .bind(&schema)
+    .bind(&table_name)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    let mut foreign_keys = Vec::new();
+    for fk_row in fk_rows {
+      foreign_keys.push(SchemaForeignKey {
+        name: fk_row.try_get("constraint_name")?,
+        column_name: fk_row.try_get("column_name")?,
+        referenced_table: fk_row.try_get("referenced_table")?,
+        referenced_column: fk_row.try_get("referenced_column")?,
+      });
+    }
+
+    tables.push(SchemaTable {
+      name: table_name,
+      schema,
+      columns,
+      indexes,
+      foreign_keys,
+    });
+  }
+
+  Ok(DatabaseSchema { schemas, tables })
 }
 
 #[cfg(test)]

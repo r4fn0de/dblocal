@@ -4,8 +4,8 @@ pub mod models;
 pub mod store;
 
 use commands::connection::{
-  delete_connection_command, execute_query, get_connection_command, list_connections_command,
-  save_connection_command, test_connection, ConnectionState,
+  delete_connection_command, execute_query, get_connection_command, get_schema_command,
+  list_connections_command, save_connection_command, test_connection, ConnectionState,
 };
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,7 +22,8 @@ pub fn run() -> Result<(), tauri::Error> {
       list_connections_command,
       get_connection_command,
       delete_connection_command,
-      execute_query
+      execute_query,
+      get_schema_command
     ])
     .run(tauri::generate_context!())
 }

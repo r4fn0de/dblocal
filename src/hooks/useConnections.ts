@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
-import type { Connection, ConnectionInput, QueryResult } from "@/lib/types";
+import type {
+  Connection,
+  ConnectionInput,
+  DatabaseSchema,
+  QueryResult,
+} from "@/lib/types";
 
 interface UseConnectionsReturn {
   connections: Connection[];
@@ -12,6 +17,7 @@ interface UseConnectionsReturn {
   testConnection: (connection: ConnectionInput) => Promise<boolean>;
   getConnection: (id: string) => Promise<Connection | null>;
   executeQuery: (connectionId: string, sql: string) => Promise<QueryResult>;
+  getSchema: (connectionId: string) => Promise<DatabaseSchema>;
 }
 
 export function useConnections(): UseConnectionsReturn {
@@ -111,6 +117,22 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  const getSchema = useCallback(
+    async (connectionId: string): Promise<DatabaseSchema> => {
+      try {
+        const result = await invoke<DatabaseSchema>("get_schema_command", {
+          connectionId,
+        });
+        return result;
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to fetch schema",
+        );
+      }
+    },
+    [],
+  );
+
   return {
     connections,
     isLoading,
@@ -121,5 +143,6 @@ export function useConnections(): UseConnectionsReturn {
     testConnection,
     getConnection,
     executeQuery,
+    getSchema,
   };
 }
