@@ -316,6 +316,28 @@ interface FkLookupInput {
 | Dark | Tema escuro |
 | System | Segue preferência do SO |
 
+### Animações
+
+O app utiliza a biblioteca **Motion** (anteriormente Framer Motion) para transições e interações.
+
+```typescript
+// Exemplo de animação em componente
+import { motion } from "motion/react";
+
+<motion.div
+  initial={{ opacity: 0, y: 20 }}
+  animate={{ opacity: 1, y: 0 }}
+  transition={{ duration: 0.3 }}
+/>
+```
+
+Recursos implementados:
+
+- **Sidebar animado**: Transições suaves na navegação da página de conexão
+- **Cards interativos**: Efeito de seleção em cards de conexão
+- **Page transitions**: Transições entre rotas
+- **Micro-interactions**: Feedback visual em botões e elementos interativos
+
 ### Layout
 
 - **Desktop**: Sidebar + conteúdo principal
@@ -327,7 +349,7 @@ O app usa design system custom baseado em shadcn/ui com:
 
 - Cores semântica: `primary`, `secondary`, `destructive`, `muted`
 - Cores de feedback: `success`, `warning`, `error`, `info`
-- Tipografia: Geist + Inter + JetBrains Mono
+- Tipografia: Geist + Inter + JetBrains Mono + Manrope (variable font)
 
 ---
 

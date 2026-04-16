@@ -16,13 +16,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
+import { SqlEditor } from "@/components/SqlEditor";
+import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
-import type { Connection, DatabaseSchema } from "@/lib/types";
+import type { Connection, DatabaseSchema, SqlHistoryEntry, SqlSavedQuery } from "@/lib/types";
 
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
@@ -44,6 +46,7 @@ export function DatabaseConnectionPage() {
     connections,
     refetch,
     getSchema,
+    executeQuery,
     tableListRows,
     tableSaveChanges,
     tableTruncate,
@@ -65,6 +68,12 @@ export function DatabaseConnectionPage() {
       return stored || null;
     } catch { return null; }
   });
+  const [sqlLoadRequest, setSqlLoadRequest] = useState<null | {
+    key: string;
+    title: string;
+    sql: string;
+    connectionId: null | string;
+  }>(null);
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
@@ -73,6 +82,7 @@ export function DatabaseConnectionPage() {
 
   const quickActionsDisabled = !selectedConnection;
   const isTablesSection = activeSection === "tables";
+  const isSqlEditorSection = activeSection === "sql-editor";
 
   useEffect(() => {
     if (!selectedConnection || !isTablesSection) return;
@@ -194,6 +204,33 @@ export function DatabaseConnectionPage() {
     }
 
     setTimeout(() => setCopyFeedback(null), 1500);
+  };
+
+  const handleLoadSaved = (entry: SqlSavedQuery) => {
+    setSqlLoadRequest({
+      key: `saved:${entry.id}:${entry.updatedAt}`,
+      title: entry.title,
+      sql: entry.sql,
+      connectionId: entry.connectionId,
+    });
+  };
+
+  const handleLoadHistory = (entry: SqlHistoryEntry) => {
+    setSqlLoadRequest({
+      key: `history:${entry.id}:${entry.createdAt}`,
+      title: "Untitled",
+      sql: entry.executedSql,
+      connectionId: entry.connectionId,
+    });
+  };
+
+  const handleNewSql = () => {
+    setSqlLoadRequest({
+      key: `new:${Date.now()}`,
+      title: "Untitled",
+      sql: "SELECT now() as server_time;",
+      connectionId: selectedConnection?.id ?? connectionId,
+    });
   };
 
   const sectionDescription: Record<SidebarSection, string> = {
@@ -382,6 +419,15 @@ export function DatabaseConnectionPage() {
             </div>
           </aside>
         )}
+        {isSqlEditorSection && (
+          <SqlWorkspaceSidebar
+            connectionId={selectedConnection?.id ?? null}
+            connectionName={selectedConnection?.name ?? "main"}
+            onLoadFromSaved={handleLoadSaved}
+            onLoadFromHistory={handleLoadHistory}
+            onNewQuery={handleNewSql}
+          />
+        )}
 
         <main className="flex-1 min-w-0 bg-background border rounded-r-lg overflow-hidden">
           {isTablesSection && selectedTable && selectedConnection ? (
@@ -395,6 +441,20 @@ export function DatabaseConnectionPage() {
               onOpenRelatedTable={(schemaName, tableName) =>
                 setSelectedTableKey(`${schemaName}.${tableName}`)
               }
+            />
+          ) : isSqlEditorSection && selectedConnection ? (
+            <SqlEditor
+              connections={connections}
+              selectedConnection={selectedConnection.id}
+              onSelectConnection={(nextConnectionId) =>
+                navigate({
+                  to: "/database/$connectionId",
+                  params: { connectionId: nextConnectionId },
+                })
+              }
+              executeQuery={executeQuery}
+              showWorkspaceSidebar={false}
+              loadRequest={sqlLoadRequest}
             />
           ) : (
             <div className="h-full flex items-center justify-center px-4">

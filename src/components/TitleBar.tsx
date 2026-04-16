@@ -3,10 +3,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Button } from "@/components/ui/button";
-import { ChevronDown, Database, Folder, Minus, Square, X } from "lucide-react";
-import { useMatches } from "@tanstack/react-router";
+import { Check, ChevronDown, Database, Minus, Square, X } from "lucide-react";
+import { useMatches, useNavigate } from "@tanstack/react-router";
 import { useConnections } from "@/hooks/useConnections";
 import { motion, AnimatePresence } from "motion/react";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 type Platform = "macos" | "windows" | "linux" | "unknown";
 
@@ -17,6 +30,7 @@ export function TitleBar() {
     typeof getCurrentWindow
   > | null>(null);
   const matches = useMatches();
+  const navigate = useNavigate();
   const { connections } = useConnections();
 
   // Get current route path reactively
@@ -78,14 +92,45 @@ export function TitleBar() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 5 }}
               transition={{ duration: 0.15 }}
-              className="flex items-center gap-1 text-sm bg-background/80 px-2 py-0.5 rounded-md border"
             >
-              <span className="text-muted-foreground">Connections</span>
-              <span className="text-muted-foreground">/</span>
-              <span className="font-medium max-w-[120px] truncate">
-                {connectionName}
-              </span>
-              <ChevronDown className="h-3 w-3 text-muted-foreground" />
+              <Breadcrumb className="bg-background/80 px-2 py-0.5 rounded-md border">
+                <BreadcrumbList className="gap-1 text-sm">
+                  <BreadcrumbItem>
+                    <BreadcrumbLink
+                      className="cursor-pointer"
+                      onClick={() => navigate({ to: "/" })}
+                    >
+                      Connections
+                    </BreadcrumbLink>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger className="flex items-center gap-1 font-medium max-w-[120px] truncate focus:outline-none">
+                        {connectionName}
+                        <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start">
+                        {connections.map((conn) => (
+                          <DropdownMenuItem
+                            key={conn.id}
+                            onClick={() =>
+                              navigate({
+                                to: "/database/$connectionId",
+                                params: { connectionId: conn.id },
+                              })
+                            }
+                          >
+                            <Database className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                            {conn.name || conn.id.slice(0, 8)}
+                            {conn.id === connectionId && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </BreadcrumbItem>
+                </BreadcrumbList>
+              </Breadcrumb>
             </motion.div>
           ) : (
             <motion.span
@@ -116,15 +161,45 @@ export function TitleBar() {
           <span className="text-[10px] font-bold text-primary">DB</span>
         </div>
         {isDatabasePage ? (
-          <div className="flex items-center gap-1 text-sm">
-            <Folder className="h-3 w-3 text-muted-foreground" />
-            <span className="text-muted-foreground">Connections</span>
-            <span className="text-muted-foreground">/</span>
-            <Database className="h-3 w-3 text-primary" />
-            <span className="font-medium max-w-[120px] truncate">
-              {connectionName}
-            </span>
-          </div>
+          <Breadcrumb>
+            <BreadcrumbList className="gap-1 text-sm">
+              <BreadcrumbItem>
+                <BreadcrumbLink
+                  className="cursor-pointer"
+                  onClick={() => navigate({ to: "/" })}
+                >
+                  Connections
+                </BreadcrumbLink>
+              </BreadcrumbItem>
+              <BreadcrumbSeparator />
+              <BreadcrumbItem>
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="flex items-center gap-1 font-medium max-w-[120px] truncate focus:outline-none">
+                    <Database className="h-3 w-3 text-primary" />
+                    {connectionName}
+                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    {connections.map((conn) => (
+                      <DropdownMenuItem
+                        key={conn.id}
+                        onClick={() =>
+                          navigate({
+                            to: "/database/$connectionId",
+                            params: { connectionId: conn.id },
+                          })
+                        }
+                      >
+                        <Database className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
+                        {conn.name || conn.id.slice(0, 8)}
+                        {conn.id === connectionId && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </BreadcrumbItem>
+            </BreadcrumbList>
+          </Breadcrumb>
         ) : (
           <span className="text-sm text-muted-foreground">DB Local</span>
         )}

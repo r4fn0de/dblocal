@@ -166,3 +166,40 @@ export interface FkLookupResponse {
   options: FkLookupOption[];
   hasMore: boolean;
 }
+
+export interface SqlEditorDocument {
+  id: string | null;
+  title: string;
+  sql: string;
+  connectionId: string | null;
+  updatedAt: string;
+}
+
+export interface SqlSavedQuery {
+  id: string;
+  title: string;
+  sql: string;
+  connectionId: string;
+  updatedAt: string;
+}
+
+export interface SqlHistoryEntry {
+  id: string;
+  connectionId: string;
+  sqlPreview: string;
+  executedSql: string;
+  status: "success" | "error";
+  rowCount: number;
+  durationMs: number;
+  createdAt: string;
+  errorMessage?: string;
+}
+
+export interface SqlExecutionLog {
+  id: string;
+  level: "info" | "success" | "error";
+  message: string;
+  createdAt: string;
+  durationMs?: number;
+  rowCount?: number;
+}

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { SchemaBrowser } from "@/components/SchemaBrowser";
 import { SqlEditor } from "@/components/SqlEditor";
 import { useConnections } from "@/hooks/useConnections";
-import type { DatabaseSchema, QueryResult } from "@/lib/types";
+import type { DatabaseSchema } from "@/lib/types";
 
 export function QueryPage() {
   const { connectionId: preselectedConnectionId } = Route.useSearch();
@@ -11,9 +11,6 @@ export function QueryPage() {
   const [selectedConnection, setSelectedConnection] = useState<string | null>(
     null,
   );
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [lastResult, setLastResult] = useState<QueryResult | null>(null);
-  const [lastError, setLastError] = useState<string | null>(null);
 
   // Schema browser state
   const [schema, setSchema] = useState<DatabaseSchema | null>(null);
@@ -62,23 +59,6 @@ export function QueryPage() {
     });
   }, [selectedConnection, getSchema]);
 
-  const handleExecute = async (sql: string) => {
-    if (!selectedConnection) return;
-
-    setIsExecuting(true);
-    setLastError(null);
-    setLastResult(null);
-
-    try {
-      const result = await executeQuery(selectedConnection, sql);
-      setLastResult(result);
-    } catch (err) {
-      setLastError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
-      setIsExecuting(false);
-    }
-  };
-
   const handleRefreshSchema = async () => {
     if (!selectedConnection) return;
     setIsLoadingSchema(true);
@@ -114,10 +94,7 @@ export function QueryPage() {
             connections={connections}
             selectedConnection={selectedConnection}
             onSelectConnection={setSelectedConnection}
-            onExecute={handleExecute}
-            isExecuting={isExecuting}
-            lastResult={lastResult}
-            lastError={lastError}
+            executeQuery={executeQuery}
           />
         </div>
       </div>
