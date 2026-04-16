@@ -6,7 +6,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useConnections } from "@/hooks/useConnections";
 import type { Connection, ConnectionInput } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Code, Database } from "lucide-react";
+import { Plus, Database, Terminal } from "lucide-react";
 
 export function Home() {
   const {
@@ -54,31 +54,37 @@ export function Home() {
   };
 
   return (
-    <div className="min-h-full p-6 bg-background">
+    <div className="min-h-full bg-background p-6">
       <div className="max-w-2xl mx-auto">
-        <header className="mb-8 flex items-start justify-between">
+        {/* Actions */}
+        <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-2xl font-bold mb-2">Tauri Postgres Manager</h1>
-            <p className="text-muted-foreground">
-              Manage your PostgreSQL connections
+            <h2 className="text-lg font-medium">Connections</h2>
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {connections.length}{" "}
+              {connections.length === 1 ? "database" : "databases"}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Link to="/local">
-              <Button variant="outline" size="sm" className="gap-2">
-                <Database className="h-4 w-4" />
-                Local DB
-              </Button>
-            </Link>
+          <div className="flex gap-2">
             <Link to="/query">
-              <Button variant="outline" size="sm" className="gap-2">
-                <Code className="h-4 w-4" />
-                SQL Editor
+              <Button variant="outline" size="sm">
+                <Terminal className="h-4 w-4 mr-2" />
+                Editor
               </Button>
             </Link>
+            <Link to="/local">
+              <Button variant="outline" size="sm">
+                <Database className="h-4 w-4 mr-2" />
+                Local
+              </Button>
+            </Link>
+            <Button size="sm" onClick={handleAdd}>
+              <Plus className="h-4 w-4 mr-2" />
+              Add
+            </Button>
             <ThemeToggle />
           </div>
-        </header>
+        </div>
 
         <ConnectionList
           connections={connections}
@@ -87,17 +93,17 @@ export function Home() {
           onEdit={handleEdit}
           onDelete={deleteConnection}
         />
-
-        <ConnectionForm
-          connection={editingConnection}
-          isOpen={isFormOpen}
-          onClose={() => setIsFormOpen(false)}
-          onSave={handleSave}
-          onTest={handleTest}
-          isSaving={isSaving}
-          isTesting={isTesting}
-        />
       </div>
+
+      <ConnectionForm
+        connection={editingConnection}
+        isOpen={isFormOpen}
+        onClose={() => setIsFormOpen(false)}
+        onSave={handleSave}
+        onTest={handleTest}
+        isSaving={isSaving}
+        isTesting={isTesting}
+      />
     </div>
   );
 }

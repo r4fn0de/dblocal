@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,9 +17,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useEffect, useState } from "react";
-import type { Connection, ConnectionInput, SslMode } from "@/lib/types";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { Connection, ConnectionInput, SslMode } from "@/lib/types";
 
 const SSL_MODES: { value: SslMode; label: string }[] = [
   { value: "disable", label: "Disable" },
@@ -50,6 +50,23 @@ const DEFAULT_CONNECTION: ConnectionInput = {
 
 type InputMode = "fields" | "url";
 
+function extractDatabaseNameFromUrl(connectionUrl: string): string | null {
+  try {
+    const parsed = new URL(connectionUrl.trim());
+    const isPostgresProtocol =
+      parsed.protocol === "postgres:" || parsed.protocol === "postgresql:";
+
+    if (!isPostgresProtocol) {
+      return null;
+    }
+
+    const database = decodeURIComponent(parsed.pathname).replace(/^\/+/, "");
+    return database || "postgres";
+  } catch {
+    return null;
+  }
+}
+
 export function ConnectionForm({
   connection,
   isOpen,
@@ -66,8 +83,13 @@ export function ConnectionForm({
     success: boolean;
     message: string;
   } | null>(null);
+  const detectedDatabase = extractDatabaseNameFromUrl(urlValue);
 
   useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
     if (connection) {
       setFormData({
         id: connection.id,
@@ -131,6 +153,23 @@ export function ConnectionForm({
     setTestStatus(null);
   };
 
+  const handleUrlChange = (value: string) => {
+    setUrlValue(value);
+    setTestStatus(null);
+
+    const parsedDatabase = extractDatabaseNameFromUrl(value);
+    if (!parsedDatabase) {
+      return;
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      database: parsedDatabase,
+      // Em novas conexões, facilita preenchendo o nome quando ainda está vazio.
+      name: !connection && !prev.name.trim() ? parsedDatabase : prev.name,
+    }));
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[500px] bg-background border-border">
@@ -173,13 +212,18 @@ export function ConnectionForm({
                   className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   placeholder="postgresql://user:password@host:port/database?sslmode=require"
                   value={urlValue}
-                  onChange={(e) => setUrlValue(e.target.value)}
+                  onChange={(e) => handleUrlChange(e.target.value)}
                   required
                 />
                 <p className="text-xs text-muted-foreground">
                   Paste your Neon, Supabase, or other PostgreSQL connection
                   string
                 </p>
+                {detectedDatabase && (
+                  <p className="text-xs text-muted-foreground">
+                    Database detected: {detectedDatabase}
+                  </p>
+                )}
               </div>
             ) : (
               <>
@@ -203,7 +247,7 @@ export function ConnectionForm({
                       onChange={(e) =>
                         updateField(
                           "port",
-                          Number.parseInt(e.target.value) || 5432,
+                          Number.parseInt(e.target.value, 10) || 5432,
                         )
                       }
                       required

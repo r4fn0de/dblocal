@@ -1,26 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import {
-  Database,
-  Link2,
-  MoreVertical,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { Database, Globe, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import type { Connection } from "@/lib/types";
 
 interface ConnectionListProps {
@@ -29,6 +9,69 @@ interface ConnectionListProps {
   onAdd: () => void;
   onEdit: (connection: Connection) => void;
   onDelete: (id: string) => void;
+}
+
+function ConnectionCard({
+  connection,
+  onEdit,
+  onDelete,
+}: {
+  connection: Connection;
+  onEdit: (c: Connection) => void;
+  onDelete: (id: string) => void;
+}) {
+  const isUrl = !!connection.url;
+  const displayInfo = isUrl
+    ? (connection.url ?? "").replace(/:[^:]*@/, ":****@")
+    : `${connection.username}@${connection.host}:${connection.port}/${connection.database}`;
+
+  return (
+    <div className="group flex items-center justify-between py-3 border-b last:border-0 hover:bg-muted/50 px-2 -mx-2 rounded-sm transition-colors">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="text-muted-foreground">
+          {isUrl ? (
+            <Globe className="h-4 w-4" />
+          ) : (
+            <Server className="h-4 w-4" />
+          )}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-sm truncate">
+              {connection.name}
+            </span>
+            {isUrl && (
+              <Badge variant="secondary" className="text-[10px] h-4 px-1">
+                URL
+              </Badge>
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground truncate font-mono mt-0.5">
+            {displayInfo}
+          </p>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={() => onEdit(connection)}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 text-destructive hover:text-destructive"
+          onClick={() => onDelete(connection.id)}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function ConnectionList({
@@ -40,96 +83,37 @@ export function ConnectionList({
 }: ConnectionListProps) {
   if (isLoading) {
     return (
-      <div className="p-8 text-center text-muted-foreground">
-        Loading connections...
+      <div className="text-center py-12 text-muted-foreground text-sm">
+        Loading...
       </div>
     );
   }
 
   if (connections.length === 0) {
     return (
-      <Card className="border-dashed">
-        <CardContent className="pt-6 pb-6 text-center">
-          <Database className="mx-auto h-12 w-12 text-muted-foreground mb-4" />
-          <p className="text-muted-foreground mb-4">
-            No connections configured yet
-          </p>
-          <Button onClick={onAdd}>
-            <Plus className="mr-2 h-4 w-4" />
-            Add Connection
-          </Button>
-        </CardContent>
-      </Card>
+      <div className="text-center py-12">
+        <Database className="h-8 w-8 text-muted-foreground/50 mx-auto mb-4" />
+        <p className="text-muted-foreground text-sm mb-4">
+          No connections configured
+        </p>
+        <Button onClick={onAdd} size="sm">
+          <Plus className="h-4 w-4 mr-2" />
+          Add Connection
+        </Button>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-between items-center">
-        <h2 className="text-lg font-semibold">Connections</h2>
-        <Button onClick={onAdd} size="sm">
-          <Plus className="mr-2 h-4 w-4" />
-          Add
-        </Button>
-      </div>
-
-      <div className="grid gap-4">
-        {connections.map((conn) => (
-          <Card key={conn.id} className="group">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  {conn.url ? (
-                    <Link2 className="h-5 w-5 text-muted-foreground" />
-                  ) : (
-                    <Database className="h-5 w-5 text-muted-foreground" />
-                  )}
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <CardTitle className="text-base">{conn.name}</CardTitle>
-                      {conn.url && (
-                        <Badge variant="secondary" className="text-xs">
-                          URL
-                        </Badge>
-                      )}
-                    </div>
-                    <CardDescription className="text-xs">
-                      {conn.url
-                        ? conn.url.substring(0, 50) +
-                          (conn.url.length > 50 ? "..." : "")
-                        : `${conn.username}@${conn.host}:${conn.port}/${conn.database}`}
-                    </CardDescription>
-                  </div>
-                </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      <MoreVertical className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => onEdit(conn)}>
-                      <Pencil className="mr-2 h-4 w-4" />
-                      Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onClick={() => onDelete(conn.id)}
-                      className="text-destructive focus:text-destructive"
-                    >
-                      <Trash2 className="mr-2 h-4 w-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            </CardHeader>
-          </Card>
-        ))}
-      </div>
+    <div className="space-y-1">
+      {connections.map((conn) => (
+        <ConnectionCard
+          key={conn.id}
+          connection={conn}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      ))}
     </div>
   );
 }
