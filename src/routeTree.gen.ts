@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as QueryRouteImport } from './routes/query'
 import { Route as LocalRouteImport } from './routes/local'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DatabaseConnectionIdRouteImport } from './routes/database.$connectionId'
 
 const QueryRoute = QueryRouteImport.update({
   id: '/query',
@@ -28,35 +29,44 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DatabaseConnectionIdRoute = DatabaseConnectionIdRouteImport.update({
+  id: '/database/$connectionId',
+  path: '/database/$connectionId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/local': typeof LocalRoute
   '/query': typeof QueryRoute
+  '/database/$connectionId': typeof DatabaseConnectionIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/local': typeof LocalRoute
   '/query': typeof QueryRoute
+  '/database/$connectionId': typeof DatabaseConnectionIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/local': typeof LocalRoute
   '/query': typeof QueryRoute
+  '/database/$connectionId': typeof DatabaseConnectionIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/local' | '/query'
+  fullPaths: '/' | '/local' | '/query' | '/database/$connectionId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/local' | '/query'
-  id: '__root__' | '/' | '/local' | '/query'
+  to: '/' | '/local' | '/query' | '/database/$connectionId'
+  id: '__root__' | '/' | '/local' | '/query' | '/database/$connectionId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LocalRoute: typeof LocalRoute
   QueryRoute: typeof QueryRoute
+  DatabaseConnectionIdRoute: typeof DatabaseConnectionIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/database/$connectionId': {
+      id: '/database/$connectionId'
+      path: '/database/$connectionId'
+      fullPath: '/database/$connectionId'
+      preLoaderRoute: typeof DatabaseConnectionIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LocalRoute: LocalRoute,
   QueryRoute: QueryRoute,
+  DatabaseConnectionIdRoute: DatabaseConnectionIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

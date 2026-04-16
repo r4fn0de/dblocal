@@ -1,12 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Database, Plus, Terminal } from "lucide-react";
 import { useState } from "react";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { ConnectionList } from "@/components/ConnectionList";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { Button } from "@/components/ui/button";
 import { useConnections } from "@/hooks/useConnections";
 import type { Connection, ConnectionInput } from "@/lib/types";
-import { Button } from "@/components/ui/button";
-import { Plus, Database, Terminal } from "lucide-react";
 
 export function Home() {
   const {
@@ -23,6 +23,7 @@ export function Home() {
   );
   const [isSaving, setIsSaving] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const navigate = useNavigate();
 
   const handleAdd = () => {
     setEditingConnection(null);
@@ -53,8 +54,15 @@ export function Home() {
     }
   };
 
+  const handleSelectConnection = (connection: Connection) => {
+    navigate({
+      to: "/database/$connectionId",
+      params: { connectionId: connection.id },
+    });
+  };
+
   return (
-    <div className="h-full bg-background/60 p-2 flex flex-col">
+    <div className="h-full bg-background/60 px-2 pb-3 pt-0 flex flex-col">
       <div className="border rounded-lg p-4 flex-1 flex flex-col bg-background">
         {/* Actions */}
         <div className="flex items-center justify-between mb-8">
@@ -93,6 +101,7 @@ export function Home() {
             onAdd={handleAdd}
             onEdit={handleEdit}
             onDelete={deleteConnection}
+            onSelect={handleSelectConnection}
           />
         </div>
       </div>

@@ -11,6 +11,7 @@ interface ConnectionListProps {
   onAdd: () => void;
   onEdit: (connection: Connection) => void;
   onDelete: (id: string) => void;
+  onSelect: (connection: Connection) => void;
 }
 
 type ConnectionProvider = "neon" | "supabase" | "url" | "direct";
@@ -49,10 +50,12 @@ function ConnectionCard({
   connection,
   onEdit,
   onDelete,
+  onSelect,
 }: {
   connection: Connection;
   onEdit: (c: Connection) => void;
   onDelete: (id: string) => void;
+  onSelect: (connection: Connection) => void;
 }) {
   const isUrl = !!connection.url;
   const provider = detectConnectionProvider(connection);
@@ -62,8 +65,12 @@ function ConnectionCard({
 
   return (
     <div className="group flex items-center justify-between py-3 border-b last:border-0 hover:bg-muted/50 px-2 -mx-2 rounded-sm transition-colors">
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="text-muted-foreground">
+      <button
+        type="button"
+        className="flex items-center gap-3 min-w-0 text-left flex-1"
+        onClick={() => onSelect(connection)}
+      >
+        <div className="text-muted-foreground shrink-0">
           {provider === "neon" ? (
             <Neon className="h-4 w-4" />
           ) : provider === "supabase" ? (
@@ -89,7 +96,7 @@ function ConnectionCard({
             {displayInfo}
           </p>
         </div>
-      </div>
+      </button>
 
       <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
         <Button
@@ -119,6 +126,7 @@ export function ConnectionList({
   onAdd,
   onEdit,
   onDelete,
+  onSelect,
 }: ConnectionListProps) {
   if (isLoading) {
     return (
@@ -151,6 +159,7 @@ export function ConnectionList({
           connection={conn}
           onEdit={onEdit}
           onDelete={onDelete}
+          onSelect={onSelect}
         />
       ))}
     </div>

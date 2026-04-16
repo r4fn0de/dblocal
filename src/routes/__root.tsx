@@ -3,13 +3,35 @@ import {
   HeadContent,
   Outlet,
   Scripts,
+  useRouter,
 } from "@tanstack/react-router";
 
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TitleBar } from "@/components/TitleBar";
+import { motion, AnimatePresence } from "motion/react";
 
 import appCss from "../styles.css?url";
+
+function AnimatedOutlet() {
+  const router = useRouter();
+  const currentPath = router.state.location.pathname;
+
+  return (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={currentPath}
+        initial={{ opacity: 0, x: 10 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -10 }}
+        transition={{ duration: 0.2, ease: "easeOut" }}
+        className="h-full"
+      >
+        <Outlet />
+      </motion.div>
+    </AnimatePresence>
+  );
+}
 
 export const RootComponent: React.FC = () => {
   return (
@@ -24,7 +46,7 @@ export const RootComponent: React.FC = () => {
             <TitleBar />
             {/* Content area - adjusts based on platform */}
             <div className="h-[calc(100vh-2rem)] overflow-auto relative">
-              <Outlet />
+              <AnimatedOutlet />
             </div>
           </TooltipProvider>
         </ThemeProvider>
