@@ -6,6 +6,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::Column;
 use sqlx::Row;
 use sqlx::TypeInfo;
+use sqlx::ValueRef;
 use tauri::AppHandle;
 use tauri::State;
 use tokio::sync::Mutex;
@@ -88,6 +89,46 @@ impl ConnectionState {
 impl Default for ConnectionState {
   fn default() -> Self {
     Self::new()
+  }
+}
+
+fn decode_row_value(
+  row: &sqlx::postgres::PgRow,
+  index: usize,
+  type_name: &str,
+) -> Result<serde_json::Value, sqlx::Error> {
+  if row.try_get_raw(index)?.is_null() {
+    return Ok(serde_json::Value::Null);
+  }
+
+  let normalized = type_name.to_ascii_lowercase();
+  match normalized.as_str() {
+    "bool" => Ok(serde_json::json!(row.try_get::<bool, _>(index)?)),
+    "int2" => Ok(serde_json::json!(row.try_get::<i16, _>(index)?)),
+    "int4" => Ok(serde_json::json!(row.try_get::<i32, _>(index)?)),
+    "int8" => Ok(serde_json::json!(row.try_get::<i64, _>(index)?)),
+    "float4" => Ok(serde_json::json!(row.try_get::<f32, _>(index)?)),
+    "float8" => Ok(serde_json::json!(row.try_get::<f64, _>(index)?)),
+    "numeric" => Ok(serde_json::json!(row.try_get::<f64, _>(index)?)),
+    "json" | "jsonb" => Ok(row.try_get::<serde_json::Value, _>(index)?),
+    "timestamp" => Ok(serde_json::json!(
+      row.try_get::<chrono::NaiveDateTime, _>(index)?.to_string()
+    )),
+    "timestamptz" => Ok(serde_json::json!(
+      row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)?.to_rfc3339()
+    )),
+    "date" => Ok(serde_json::json!(
+      row.try_get::<chrono::NaiveDate, _>(index)?.to_string()
+    )),
+    "bytea" => {
+      let bytes = row.try_get::<Vec<u8>, _>(index)?;
+      let encoded = bytes
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+      Ok(serde_json::json!(format!("\\x{encoded}")))
+    }
+    _ => Ok(serde_json::json!(row.try_get::<String, _>(index)?)),
   }
 }
 
@@ -254,7 +295,7 @@ pub async fn execute_query(
   for row in rows {
     let mut row_values = Vec::with_capacity(col_count);
     for i in 0..col_count {
-      let value: serde_json::Value = row.try_get::<serde_json::Value, _>(i)?;
+      let value = decode_row_value(&row, i, &columns[i].type_name)?;
       row_values.push(value);
     }
     result_rows.push(row_values);
