@@ -67,18 +67,18 @@ export function Home() {
           </div>
           <div className="flex gap-2">
             <Link to="/query">
-              <Button variant="outline" size="sm">
+              <Button variant="outline">
                 <Terminal className="h-4 w-4 mr-2" />
                 Editor
               </Button>
             </Link>
             <Link to="/local">
-              <Button variant="outline" size="sm">
+              <Button variant="outline">
                 <Database className="h-4 w-4 mr-2" />
                 Local
               </Button>
             </Link>
-            <Button size="sm" onClick={handleAdd}>
+            <Button onClick={handleAdd}>
               <Plus className="h-4 w-4 mr-2" />
               Add
             </Button>

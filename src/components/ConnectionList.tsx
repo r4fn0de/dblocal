@@ -135,7 +135,7 @@ export function ConnectionList({
         <p className="text-muted-foreground text-sm mb-4">
           No connections configured
         </p>
-        <Button onClick={onAdd} size="sm">
+        <Button onClick={onAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Add Connection
         </Button>
