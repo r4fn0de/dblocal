@@ -1,6 +1,8 @@
+import { Database, Globe, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { Neon } from "@/components/icons/Neon";
+import { Supabase } from "@/components/icons/Supabase";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Database, Globe, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import type { Connection } from "@/lib/types";
 
 interface ConnectionListProps {
@@ -9,6 +11,38 @@ interface ConnectionListProps {
   onAdd: () => void;
   onEdit: (connection: Connection) => void;
   onDelete: (id: string) => void;
+}
+
+type ConnectionProvider = "neon" | "supabase" | "url" | "direct";
+
+function resolveProviderHost(connection: Connection): string {
+  if (connection.url) {
+    try {
+      return new URL(connection.url).hostname.toLowerCase();
+    } catch {
+      // fall back to parsed host from backend when URL cannot be parsed.
+    }
+  }
+
+  return connection.host.toLowerCase();
+}
+
+function detectConnectionProvider(connection: Connection): ConnectionProvider {
+  const host = resolveProviderHost(connection);
+
+  if (host.includes("neon.tech")) {
+    return "neon";
+  }
+
+  if (
+    host.includes("supabase.co") ||
+    host.includes("supabase.com") ||
+    host.includes("supabase.in")
+  ) {
+    return "supabase";
+  }
+
+  return connection.url ? "url" : "direct";
 }
 
 function ConnectionCard({
@@ -21,6 +55,7 @@ function ConnectionCard({
   onDelete: (id: string) => void;
 }) {
   const isUrl = !!connection.url;
+  const provider = detectConnectionProvider(connection);
   const displayInfo = isUrl
     ? (connection.url ?? "").replace(/:[^:]*@/, ":****@")
     : `${connection.username}@${connection.host}:${connection.port}/${connection.database}`;
@@ -29,7 +64,11 @@ function ConnectionCard({
     <div className="group flex items-center justify-between py-3 border-b last:border-0 hover:bg-muted/50 px-2 -mx-2 rounded-sm transition-colors">
       <div className="flex items-center gap-3 min-w-0">
         <div className="text-muted-foreground">
-          {isUrl ? (
+          {provider === "neon" ? (
+            <Neon className="h-4 w-4" />
+          ) : provider === "supabase" ? (
+            <Supabase className="h-4 w-4" />
+          ) : isUrl ? (
             <Globe className="h-4 w-4" />
           ) : (
             <Server className="h-4 w-4" />
