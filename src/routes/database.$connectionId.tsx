@@ -1,15 +1,18 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   ChevronLeft,
+  Copy,
   Database,
+  RefreshCw,
   Settings,
   Table2,
   Terminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
-import { motion } from "motion/react";
+import type { Connection } from "@/lib/types";
 
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
@@ -17,22 +20,55 @@ export const Route = createFileRoute("/database/$connectionId")({
 
 type SidebarSection = "overview" | "tables" | "sql-editor" | "settings";
 
+function maskConnectionString(connection: Connection): string {
+  if (connection.url) {
+    return connection.url.replace(/(\/\/[^:/?#]+:)([^@]*)(@)/, "$1****$3");
+  }
+
+  return `postgres://${connection.username}:****@${connection.host}:${connection.port}/${connection.database}?sslmode=${connection.ssl_mode}`;
+}
+
 export function DatabaseConnectionPage() {
   const { connectionId } = Route.useParams();
-  const { connections } = useConnections();
+  const { connections, refetch } = useConnections();
+  const navigate = useNavigate();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<null | "copied" | "failed">(null);
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
     [connectionId, connections],
   );
 
-  const sectionTitle: Record<SidebarSection, string> = {
-    overview: "Overview",
-    tables: "Tables",
-    "sql-editor": "SQL Editor",
-    settings: "Settings",
+  const quickActionsDisabled = !selectedConnection;
+
+  const handleNewQuery = () => {
+    if (!selectedConnection) return;
+    navigate({
+      to: "/query",
+      search: { connectionId: selectedConnection.id },
+    });
+  };
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    await refetch().finally(() => setIsRefreshing(false));
+  };
+
+  const handleCopyConnection = async () => {
+    if (!selectedConnection) return;
+
+    const maskedConnection = maskConnectionString(selectedConnection);
+    try {
+      await navigator.clipboard.writeText(maskedConnection);
+      setCopyFeedback("copied");
+    } catch {
+      setCopyFeedback("failed");
+    }
+
+    setTimeout(() => setCopyFeedback(null), 1500);
   };
 
   const sectionDescription: Record<SidebarSection, string> = {
@@ -46,109 +82,102 @@ export function DatabaseConnectionPage() {
   return (
     <div className="h-full bg-background/60 px-2 pb-3 pt-0 flex flex-col">
       <div className="flex-1 flex min-h-0">
-        <aside className="w-60 bg-background border rounded-l-lg p-2 flex flex-col gap-2">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              className={`relative h-7 w-7 rounded-md transition-all duration-300 ease-out flex items-center justify-center ${
-                activeSection === "overview"
-                  ? "bg-muted w-auto px-2"
-                  : "hover:bg-muted/50"
-              }`}
-              onClick={() => setActiveSection("overview")}
-              title="Overview"
+        <aside className="w-11 bg-background border rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={<Link to="/" className="inline-flex items-center justify-center h-7 w-7 rounded-md hover:bg-muted/60 transition-colors" />}
             >
-              <Database className="h-4 w-4 shrink-0" />
-              {activeSection === "overview" && (
-                <motion.span
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="text-sm font-medium whitespace-nowrap ml-1.5"
-                >
-                  Overview
-                </motion.span>
-              )}
-            </button>
-            <button
-              type="button"
-              className={`relative h-7 w-7 rounded-md transition-all duration-300 ease-out flex items-center justify-center ${
-                activeSection === "tables"
-                  ? "bg-muted w-auto px-2"
-                  : "hover:bg-muted/50"
-              }`}
-              onClick={() => setActiveSection("tables")}
-              title="Tables"
-            >
-              <Table2 className="h-4 w-4 shrink-0" />
-              {activeSection === "tables" && (
-                <motion.span
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="text-sm font-medium whitespace-nowrap ml-1.5"
-                >
-                  Tables
-                </motion.span>
-              )}
-            </button>
-            <button
-              type="button"
-              className={`relative h-7 w-7 rounded-md transition-all duration-300 ease-out flex items-center justify-center ${
-                activeSection === "sql-editor"
-                  ? "bg-muted w-auto px-2"
-                  : "hover:bg-muted/50"
-              }`}
-              onClick={() => setActiveSection("sql-editor")}
-              title="SQL Editor"
-            >
-              <Terminal className="h-4 w-4 shrink-0" />
-              {activeSection === "sql-editor" && (
-                <motion.span
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="text-sm font-medium whitespace-nowrap ml-1.5"
-                >
-                  SQL Editor
-                </motion.span>
-              )}
-            </button>
-            <button
-              type="button"
-              className={`relative h-7 w-7 rounded-md transition-all duration-300 ease-out flex items-center justify-center ${
-                activeSection === "settings"
-                  ? "bg-muted w-auto px-2"
-                  : "hover:bg-muted/50"
-              }`}
-              onClick={() => setActiveSection("settings")}
-              title="Settings"
-            >
-              <Settings className="h-4 w-4 shrink-0" />
-              {activeSection === "settings" && (
-                <motion.span
-                  initial={{ opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.2, ease: "easeOut" }}
-                  className="text-sm font-medium whitespace-nowrap ml-1.5"
-                >
-                  Settings
-                </motion.span>
-              )}
-            </button>
-          </div>
+              <ChevronLeft className="h-4 w-4" />
+            </TooltipTrigger>
+            <TooltipContent side="right">Back</TooltipContent>
+          </Tooltip>
 
-          <div className="mt-auto flex justify-center">
-            <Link to="/">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                title="Back"
+          <div className="w-5 h-px bg-border my-1" />
+
+          <nav className="flex flex-col gap-0.5">
+            <Tooltip>
+              <TooltipTrigger
+                className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                  activeSection === "overview" ? "bg-muted" : "hover:bg-muted/60"
+                }`}
+                onClick={() => setActiveSection("overview")}
               >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-            </Link>
+                <Database className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">Overview</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                  activeSection === "tables" ? "bg-muted" : "hover:bg-muted/60"
+                }`}
+                onClick={() => setActiveSection("tables")}
+              >
+                <Table2 className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">Tables</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                  activeSection === "sql-editor" ? "bg-muted" : "hover:bg-muted/60"
+                }`}
+                onClick={() => setActiveSection("sql-editor")}
+              >
+                <Terminal className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">SQL Editor</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
+                  activeSection === "settings" ? "bg-muted" : "hover:bg-muted/60"
+                }`}
+                onClick={() => setActiveSection("settings")}
+              >
+                <Settings className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">Settings</TooltipContent>
+            </Tooltip>
+          </nav>
+
+          <div className="flex-1" />
+
+          <div className="flex flex-col gap-0.5">
+            <Tooltip>
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon" className="h-7 w-7" />}
+                onClick={handleNewQuery}
+                disabled={quickActionsDisabled}
+              >
+                <Terminal className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">New Query</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon" className="h-7 w-7" />}
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+              >
+                <RefreshCw
+                  className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
+                />
+              </TooltipTrigger>
+              <TooltipContent side="right">Refresh</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={<Button variant="ghost" size="icon" className={`h-7 w-7 ${copyFeedback === "copied" ? "text-muted-foreground" : ""}`} />}
+                onClick={handleCopyConnection}
+                disabled={quickActionsDisabled}
+              >
+                <Copy className="h-4 w-4" />
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {copyFeedback === "copied" ? "Copied!" : copyFeedback === "failed" ? "Copy failed" : "Copy Connection"}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </aside>
 
