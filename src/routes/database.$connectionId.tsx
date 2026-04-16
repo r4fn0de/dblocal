@@ -8,13 +8,6 @@ import {
   Table2,
   Terminal,
 } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
@@ -22,9 +15,25 @@ import { TableDataEditor } from "@/components/TableDataEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
-import type { Connection, DatabaseSchema, SqlHistoryEntry, SqlSavedQuery } from "@/lib/types";
+import type {
+  Connection,
+  DatabaseSchema,
+  SqlHistoryEntry,
+  SqlSavedQuery,
+} from "@/lib/types";
 
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
@@ -42,6 +51,11 @@ function maskConnectionString(connection: Connection): string {
 
 export function DatabaseConnectionPage() {
   const { connectionId } = Route.useParams();
+  return <DatabaseConnectionPageContent key={connectionId} />;
+}
+
+function DatabaseConnectionPageContent() {
+  const { connectionId } = Route.useParams();
   const {
     connections,
     refetch,
@@ -56,7 +70,9 @@ export function DatabaseConnectionPage() {
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [copyFeedback, setCopyFeedback] = useState<null | "copied" | "failed">(null);
+  const [copyFeedback, setCopyFeedback] = useState<null | "copied" | "failed">(
+    null,
+  );
   const [schema, setSchema] = useState<DatabaseSchema | null>(null);
   const [isLoadingSchema, setIsLoadingSchema] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
@@ -66,7 +82,9 @@ export function DatabaseConnectionPage() {
     try {
       const stored = localStorage.getItem(`schema:${connectionId}`);
       return stored || null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   });
   const [sqlLoadRequest, setSqlLoadRequest] = useState<null | {
     key: string;
@@ -93,6 +111,20 @@ export function DatabaseConnectionPage() {
       try {
         const result = await getSchema(selectedConnection.id);
         setSchema(result);
+        // Auto-select first table when schema loads
+        const defaultSchema = result.schemas.includes("public")
+          ? "public"
+          : result.schemas[0];
+        if (defaultSchema) {
+          const tablesInSchema = result.tables
+            .filter((t) => t.schema === defaultSchema)
+            .sort((a, b) => a.name.localeCompare(b.name));
+          if (tablesInSchema.length > 0) {
+            setSelectedTableKey(
+              `${tablesInSchema[0].schema}.${tablesInSchema[0].name}`,
+            );
+          }
+        }
       } catch (err) {
         setSchemaError(
           err instanceof Error ? err.message : "Failed to load tables",
@@ -103,44 +135,30 @@ export function DatabaseConnectionPage() {
     };
 
     loadSchema().catch((err) => {
-      setSchemaError(err instanceof Error ? err.message : "Failed to load tables");
+      setSchemaError(
+        err instanceof Error ? err.message : "Failed to load tables",
+      );
       setIsLoadingSchema(false);
     });
   }, [getSchema, isTablesSection, selectedConnection]);
-
-  useEffect(() => {
-    setSelectedTableKey(null);
-    setSelectedSchema(null);
-  }, [connectionId]);
 
   // Set default schema when schema data loads (or restore persisted choice)
   useEffect(() => {
     if (!schema || schema.schemas.length === 0) return;
     if (selectedSchema && schema.schemas.includes(selectedSchema)) {
-      try { localStorage.setItem(`schema:${connectionId}`, selectedSchema); } catch {}
+      try {
+        localStorage.setItem(`schema:${connectionId}`, selectedSchema);
+      } catch {}
       return;
     }
-    const defaultSchema = schema.schemas.includes("public") ? "public" : schema.schemas[0];
+    const defaultSchema = schema.schemas.includes("public")
+      ? "public"
+      : schema.schemas[0];
     setSelectedSchema(defaultSchema);
-    try { localStorage.setItem(`schema:${connectionId}`, defaultSchema); } catch {}
+    try {
+      localStorage.setItem(`schema:${connectionId}`, defaultSchema);
+    } catch {}
   }, [schema, selectedSchema, connectionId]);
-
-  // Auto-select first table in the chosen schema
-  useEffect(() => {
-    if (!schema || !selectedSchema) return;
-    if (selectedTableKey) {
-      const current = schema.tables.find((t) => `${t.schema}.${t.name}` === selectedTableKey);
-      if (current && current.schema === selectedSchema) return;
-    }
-    const tablesInSchema = schema.tables
-      .filter((t) => t.schema === selectedSchema)
-      .sort((a, b) => a.name.localeCompare(b.name));
-    if (tablesInSchema.length > 0) {
-      setSelectedTableKey(`${tablesInSchema[0].schema}.${tablesInSchema[0].name}`);
-    } else {
-      setSelectedTableKey(null);
-    }
-  }, [schema, selectedSchema, selectedTableKey]);
 
   const tablesBySchema = useMemo(() => {
     if (!schema) return [];
@@ -174,9 +192,11 @@ export function DatabaseConnectionPage() {
 
   const selectedTable = useMemo(() => {
     if (!selectedTableKey || !schema) return null;
-    return schema.tables.find(
-      (table) => `${table.schema}.${table.name}` === selectedTableKey,
-    ) ?? null;
+    return (
+      schema.tables.find(
+        (table) => `${table.schema}.${table.name}` === selectedTableKey,
+      ) ?? null
+    );
   }, [schema, selectedTableKey]);
 
   const handleNewQuery = () => {
@@ -247,7 +267,12 @@ export function DatabaseConnectionPage() {
         <aside className="w-11 bg-background border rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
           <Tooltip>
             <TooltipTrigger
-              render={<Link to="/" className="inline-flex items-center justify-center h-7 w-7 rounded-md hover:bg-muted/60 transition-colors" />}
+              render={
+                <Link
+                  to="/"
+                  className="inline-flex items-center justify-center h-7 w-7 rounded-md hover:bg-muted/60 transition-colors"
+                />
+              }
             >
               <ChevronLeft className="h-4 w-4" />
             </TooltipTrigger>
@@ -260,7 +285,9 @@ export function DatabaseConnectionPage() {
             <Tooltip>
               <TooltipTrigger
                 className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
-                  activeSection === "overview" ? "bg-muted" : "hover:bg-muted/60"
+                  activeSection === "overview"
+                    ? "bg-muted"
+                    : "hover:bg-muted/60"
                 }`}
                 onClick={() => setActiveSection("overview")}
               >
@@ -282,7 +309,9 @@ export function DatabaseConnectionPage() {
             <Tooltip>
               <TooltipTrigger
                 className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
-                  activeSection === "sql-editor" ? "bg-muted" : "hover:bg-muted/60"
+                  activeSection === "sql-editor"
+                    ? "bg-muted"
+                    : "hover:bg-muted/60"
                 }`}
                 onClick={() => setActiveSection("sql-editor")}
               >
@@ -293,7 +322,9 @@ export function DatabaseConnectionPage() {
             <Tooltip>
               <TooltipTrigger
                 className={`h-7 w-7 rounded-md flex items-center justify-center transition-colors ${
-                  activeSection === "settings" ? "bg-muted" : "hover:bg-muted/60"
+                  activeSection === "settings"
+                    ? "bg-muted"
+                    : "hover:bg-muted/60"
                 }`}
                 onClick={() => setActiveSection("settings")}
               >
@@ -308,7 +339,9 @@ export function DatabaseConnectionPage() {
           <div className="flex flex-col gap-0.5">
             <Tooltip>
               <TooltipTrigger
-                render={<Button variant="ghost" size="icon" className="h-7 w-7" />}
+                render={
+                  <Button variant="ghost" size="icon" className="h-7 w-7" />
+                }
                 onClick={handleNewQuery}
                 disabled={quickActionsDisabled}
               >
@@ -318,7 +351,9 @@ export function DatabaseConnectionPage() {
             </Tooltip>
             <Tooltip>
               <TooltipTrigger
-                render={<Button variant="ghost" size="icon" className="h-7 w-7" />}
+                render={
+                  <Button variant="ghost" size="icon" className="h-7 w-7" />
+                }
                 onClick={handleRefresh}
                 disabled={isRefreshing}
               >
@@ -330,14 +365,24 @@ export function DatabaseConnectionPage() {
             </Tooltip>
             <Tooltip>
               <TooltipTrigger
-                render={<Button variant="ghost" size="icon" className={`h-7 w-7 ${copyFeedback === "copied" ? "text-muted-foreground" : ""}`} />}
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className={`h-7 w-7 ${copyFeedback === "copied" ? "text-muted-foreground" : ""}`}
+                  />
+                }
                 onClick={handleCopyConnection}
                 disabled={quickActionsDisabled}
               >
                 <Copy className="h-4 w-4" />
               </TooltipTrigger>
               <TooltipContent side="right">
-                {copyFeedback === "copied" ? "Copied!" : copyFeedback === "failed" ? "Copy failed" : "Copy Connection"}
+                {copyFeedback === "copied"
+                  ? "Copied!"
+                  : copyFeedback === "failed"
+                    ? "Copy failed"
+                    : "Copy Connection"}
               </TooltipContent>
             </Tooltip>
           </div>
@@ -359,14 +404,19 @@ export function DatabaseConnectionPage() {
                   if (value) {
                     setSelectedSchema(value);
                     setSelectedTableKey(null);
-                    try { localStorage.setItem(`schema:${connectionId}`, value); } catch {}
+                    try {
+                      localStorage.setItem(`schema:${connectionId}`, value);
+                    } catch {}
                   }
                 }}
               >
                 <SelectTrigger className="w-full mb-3" size="sm">
                   <SelectValue placeholder="Select schema..." />
                   {selectedSchema && selectedSchemaTableCount > 0 && (
-                    <Badge variant="secondary" className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums">
+                    <Badge
+                      variant="secondary"
+                      className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
+                    >
                       {selectedSchemaTableCount}
                     </Badge>
                   )}
@@ -392,11 +442,15 @@ export function DatabaseConnectionPage() {
               <p className="text-xs text-destructive mb-2">{schemaError}</p>
             )}
 
-            {!isLoadingSchema && filteredTablesForSchema.length === 0 && !schemaError && (
-              <p className="text-xs text-muted-foreground">
-                {selectedSchema ? `No tables in ${selectedSchema}.` : "No schema selected."}
-              </p>
-            )}
+            {!isLoadingSchema &&
+              filteredTablesForSchema.length === 0 &&
+              !schemaError && (
+                <p className="text-xs text-muted-foreground">
+                  {selectedSchema
+                    ? `No tables in ${selectedSchema}.`
+                    : "No schema selected."}
+                </p>
+              )}
 
             <div className="space-y-0.5">
               {filteredTablesForSchema.map((table) => {

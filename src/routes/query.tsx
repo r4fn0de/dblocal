@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { SchemaBrowser } from "@/components/SchemaBrowser";
 import { SqlEditor } from "@/components/SqlEditor";
 import { useConnections } from "@/hooks/useConnections";
@@ -11,27 +11,25 @@ export function QueryPage() {
   const [selectedConnection, setSelectedConnection] = useState<string | null>(
     null,
   );
+  const effectiveSelectedConnection = useMemo(() => {
+    if (selectedConnection) return selectedConnection;
+    if (!preselectedConnectionId) return null;
+
+    const hasConnection = connections.some(
+      (connection) => connection.id === preselectedConnectionId,
+    );
+
+    return hasConnection ? preselectedConnectionId : null;
+  }, [connections, preselectedConnectionId, selectedConnection]);
 
   // Schema browser state
   const [schema, setSchema] = useState<DatabaseSchema | null>(null);
   const [isLoadingSchema, setIsLoadingSchema] = useState(false);
   const [schemaError, setSchemaError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!preselectedConnectionId || selectedConnection) return;
-
-    const hasConnection = connections.some(
-      (connection) => connection.id === preselectedConnectionId,
-    );
-
-    if (hasConnection) {
-      setSelectedConnection(preselectedConnectionId);
-    }
-  }, [connections, preselectedConnectionId, selectedConnection]);
-
   // Load schema when connection changes
   useEffect(() => {
-    if (!selectedConnection) {
+    if (!effectiveSelectedConnection) {
       setSchema(null);
       return;
     }
@@ -40,7 +38,7 @@ export function QueryPage() {
       setIsLoadingSchema(true);
       setSchemaError(null);
       try {
-        const result = await getSchema(selectedConnection);
+        const result = await getSchema(effectiveSelectedConnection);
         setSchema(result);
       } catch (err) {
         setSchemaError(
@@ -57,14 +55,14 @@ export function QueryPage() {
       );
       setIsLoadingSchema(false);
     });
-  }, [selectedConnection, getSchema]);
+  }, [effectiveSelectedConnection, getSchema]);
 
   const handleRefreshSchema = async () => {
-    if (!selectedConnection) return;
+    if (!effectiveSelectedConnection) return;
     setIsLoadingSchema(true);
     setSchemaError(null);
     try {
-      const result = await getSchema(selectedConnection);
+      const result = await getSchema(effectiveSelectedConnection);
       setSchema(result);
     } catch (err) {
       setSchemaError(
@@ -92,7 +90,7 @@ export function QueryPage() {
         <div className="flex-1 p-4">
           <SqlEditor
             connections={connections}
-            selectedConnection={selectedConnection}
+            selectedConnection={effectiveSelectedConnection}
             onSelectConnection={setSelectedConnection}
             executeQuery={executeQuery}
           />
