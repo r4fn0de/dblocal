@@ -7,6 +7,13 @@ use commands::connection::{
   delete_connection_command, execute_query, get_connection_command, get_schema_command,
   list_connections_command, save_connection_command, test_connection, ConnectionState,
 };
+use tauri::Manager;
+
+#[cfg(target_os = "macos")]
+use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial};
+
+#[cfg(target_os = "windows")]
+use window_vibrancy::apply_blur;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<(), tauri::Error> {
@@ -16,6 +23,23 @@ pub fn run() -> Result<(), tauri::Error> {
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_opener::init())
+    .setup(|app| {
+      let window = app.get_webview_window("main").unwrap();
+
+      #[cfg(target_os = "macos")]
+      {
+        apply_vibrancy(&window, NSVisualEffectMaterial::HudWindow, None, None)
+          .expect("Failed to apply vibrancy");
+      }
+
+      #[cfg(target_os = "windows")]
+      {
+        apply_blur(&window, Some((18, 18, 18, 125)))
+          .expect("Failed to apply blur");
+      }
+
+      Ok(())
+    })
     .invoke_handler(tauri::generate_handler![
       test_connection,
       save_connection_command,

@@ -54,8 +54,8 @@ export function Home() {
   };
 
   return (
-    <div className="min-h-full bg-background p-6">
-      <div className="max-w-2xl mx-auto">
+    <div className="h-full bg-background/60 p-2 flex flex-col">
+      <div className="border rounded-lg p-4 flex-1 flex flex-col bg-background">
         {/* Actions */}
         <div className="flex items-center justify-between mb-8">
           <div>
@@ -86,13 +86,15 @@ export function Home() {
           </div>
         </div>
 
-        <ConnectionList
-          connections={connections}
-          isLoading={isLoading}
-          onAdd={handleAdd}
-          onEdit={handleEdit}
-          onDelete={deleteConnection}
-        />
+        <div className="flex-1">
+          <ConnectionList
+            connections={connections}
+            isLoading={isLoading}
+            onAdd={handleAdd}
+            onEdit={handleEdit}
+            onDelete={deleteConnection}
+          />
+        </div>
       </div>
 
       <ConnectionForm

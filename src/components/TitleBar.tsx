@@ -48,7 +48,7 @@ export function TitleBar() {
   if (platform === "macos") {
     return (
       <div
-        className="h-8 bg-background/80 backdrop-blur-sm flex items-center justify-center select-none z-50"
+        className="h-8 bg-background/60 backdrop-blur-sm flex items-center justify-center select-none z-50"
         data-tauri-drag-region
       >
         {/* On macOS with Overlay, traffic lights are handled by the system */}

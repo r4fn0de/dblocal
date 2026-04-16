@@ -14,7 +14,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Core Tauri
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-opener = "2"
 
 # Plugins que faltavam
@@ -30,6 +30,9 @@ tokio = { version = "1", features = ["full"] }
 
 # Proxy Postgres -> PGlite
 pgwire = { version = "0.3", features = ["tokio"] }
+
+# Window effects (blur/vibrancy)
+window-vibrancy = "0.5"
 
 # Utils
 serde = { version = "1", features = ["derive"] }
