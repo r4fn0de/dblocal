@@ -187,7 +187,6 @@ export function TableDataEditor({
   const [fkOptions, setFkOptions] = useState<FkLookupResponse | null>(null);
   const [isLoadingFk, setIsLoadingFk] = useState(false);
 
-  const [pendingDelete, setPendingDelete] = useState<DeleteDraft | null>(null);
   const [pendingTruncate, setPendingTruncate] = useState(false);
   const [pendingBatchDelete, setPendingBatchDelete] = useState(false);
   const [confirmText, setConfirmText] = useState("");
@@ -258,6 +257,7 @@ export function TableDataEditor({
   const foreignKeys = rowsResponse?.foreignKeys ?? [];
 
   const rows = rowsResponse?.rows ?? [];
+  const isBlockingTableLoading = isLoading && !rowsResponse;
 
   const effectiveRows = useMemo(() => {
     return rows
@@ -404,35 +404,6 @@ export function TableDataEditor({
     setDraftInserts((current) => [...current, row]);
   };
 
-  const handleStageDeleteRow = (rowKey: string, row: RowRecord) => {
-    if (primaryKey.length === 0) return;
-    const pk = Object.fromEntries(primaryKey.map((column) => [column, row[column]]));
-    const whereSql = primaryKey
-      .map((column) => {
-        const value = pk[column];
-        return value === null || value === undefined
-          ? `${quoteIdentifier(column)} IS NULL`
-          : `${quoteIdentifier(column)} = ${quoteValue(value)}`;
-      })
-      .join(" AND ");
-
-    setPendingDelete({
-      rowKey,
-      primaryKey: pk,
-      sqlPreview: `DELETE FROM ${quoteIdentifier(table.schema)}.${quoteIdentifier(table.name)} WHERE ${whereSql};`,
-    });
-    setConfirmText("");
-  };
-
-  const applyDeleteConfirmation = () => {
-    if (!pendingDelete) return;
-    setDraftDeletes((current) => ({
-      ...current,
-      [pendingDelete.rowKey]: pendingDelete,
-    }));
-    setPendingDelete(null);
-    setConfirmText("");
-  };
 
   const discardDrafts = () => {
     setDraftInserts([]);
@@ -804,6 +775,12 @@ export function TableDataEditor({
           <Badge variant="outline">+{dirtyCounts.inserts}</Badge>
           <Badge variant="outline">~{dirtyCounts.updates}</Badge>
           <Badge variant="outline">-{dirtyCounts.deletes}</Badge>
+          {isLoading && rowsResponse && (
+            <Badge variant="secondary" className="gap-1">
+              <Loader2 className="h-3 w-3 animate-spin" />
+              Updating...
+            </Badge>
+          )}
           <Button variant="outline" size="icon-sm" onClick={() => setRefreshTick((v) => v + 1)}>
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
@@ -840,7 +817,7 @@ export function TableDataEditor({
       {error && <div className="px-3 py-2 text-xs text-destructive border-b">{error}</div>}
 
       <div className="flex-1 min-h-0 overflow-auto">
-        {isLoading ? (
+        {isBlockingTableLoading ? (
           <div className="h-full flex items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
@@ -848,20 +825,22 @@ export function TableDataEditor({
           <Table className="text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]" onKeyDown={handleTableKeyDown} tabIndex={0}>
             <TableHeader className="sticky top-0 z-10 bg-muted/40 backdrop-blur-sm border-b-2 border-border">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-10 border-r border-border px-1">
-                  {isAllSelected ? (
-                    <Checkbox checked onCheckedChange={toggleSelectAll} />
-                  ) : isSomeSelected ? (
-                    <button
-                      type="button"
-                      onClick={toggleSelectAll}
-                      className="flex size-4 items-center justify-center rounded-[4px] border border-input bg-primary"
-                    >
-                      <svg width="8" height="2"><rect width="8" height="2" fill="white" rx="1" /></svg>
-                    </button>
-                  ) : (
-                    <Checkbox checked={false} onCheckedChange={toggleSelectAll} />
-                  )}
+                <TableHead className="w-12 min-w-12 border-r border-border px-2 text-center">
+                  <div className="flex items-center justify-center">
+                    {isAllSelected ? (
+                      <Checkbox checked onCheckedChange={toggleSelectAll} />
+                    ) : isSomeSelected ? (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAll}
+                        className="flex size-4 items-center justify-center rounded-[4px] border border-input bg-primary"
+                      >
+                        <svg width="8" height="2"><rect width="8" height="2" fill="white" rx="1" /></svg>
+                      </button>
+                    ) : (
+                      <Checkbox checked={false} onCheckedChange={toggleSelectAll} />
+                    )}
+                  </div>
                 </TableHead>
                 {visibleColumns.map((columnName) => {
                   const sorted = sort[0]?.column === columnName ? sort[0].direction : null;
@@ -901,7 +880,9 @@ export function TableDataEditor({
             <TableBody>
               {draftInserts.map((row, insertIndex) => (
                 <TableRow key={`insert:${insertIndex}`} className="bg-emerald-500/5 hover:bg-emerald-500/10">
-                  <TableCell className="text-muted-foreground border-r border-border px-1">N</TableCell>
+                  <TableCell className="w-12 min-w-12 text-center text-muted-foreground border-r border-border px-2">
+                    N
+                  </TableCell>
                   {visibleColumns.map((columnName) => {
                     const isEditing =
                       editingCell?.source === "insert" &&
@@ -963,8 +944,8 @@ export function TableDataEditor({
                   className={`${isSelected ? "bg-primary/10" : isRowUpdated ? "bg-amber-500/5" : index % 2 === 1 ? "bg-muted/30" : ""}`}
                   onClick={(e) => handleRowClick(rowKey, index, e)}
                 >
-                  <TableCell className="border-r border-border px-1" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center gap-0.5">
+                  <TableCell className="w-12 min-w-12 border-r border-border px-2" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-center">
                       <Checkbox
                         checked={isSelected}
                         onCheckedChange={() => {
@@ -976,14 +957,6 @@ export function TableDataEditor({
                           });
                         }}
                       />
-                      <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        onClick={() => handleStageDeleteRow(rowKey, row)}
-                        disabled={primaryKey.length === 0}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
                     </div>
                   </TableCell>
                   {visibleColumns.map((columnName) => {
@@ -1153,37 +1126,6 @@ export function TableDataEditor({
           </Button>
         </div>
       </div>
-
-      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => !open && setPendingDelete(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirm row delete</AlertDialogTitle>
-            <AlertDialogDescription>
-              This action is staged and will be persisted only when you click <strong>Save Changes</strong>.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-
-          <div className="space-y-2">
-            <p className="text-xs text-muted-foreground">SQL preview</p>
-            <pre className="text-[11px] bg-muted rounded-md p-2 overflow-auto">{pendingDelete?.sqlPreview}</pre>
-            <Input
-              value={confirmText}
-              onChange={(event) => setConfirmText(event.target.value)}
-              placeholder={`Type ${table.name} to confirm`}
-            />
-          </div>
-
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={applyDeleteConfirmation}
-              disabled={confirmText !== table.name}
-            >
-              Stage Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
       <AlertDialog open={pendingBatchDelete} onOpenChange={setPendingBatchDelete}>
         <AlertDialogContent>

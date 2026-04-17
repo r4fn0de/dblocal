@@ -148,8 +148,8 @@ export function TitleBar() {
             </motion.span>
           )}
         </AnimatePresence>
-        {/* Right side: Theme Toggle */}
-        <div className="ml-auto flex items-center pr-3">
+        {/* Right side: Theme Toggle - aligned with page content (px-2) */}
+        <div className="ml-auto flex items-center">
           <ThemeToggle />
         </div>
       </div>
