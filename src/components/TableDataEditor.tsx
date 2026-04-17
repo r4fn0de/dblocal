@@ -118,18 +118,35 @@ function normalizeDisplay(value: unknown): string {
 
 function parseByType(raw: string, column: SchemaColumn): unknown {
   const trimmed = raw.trim();
+  // Sentinel vindo do popover expandido (botão "Set NULL") ou textarea vazia.
   if (trimmed.length === 0 || trimmed.toUpperCase() === "NULL") return null;
 
   const dataType = column.data_type.toLowerCase();
 
-  if (/bool/.test(dataType)) {
+  if (/(^|[^a-z])bool/.test(dataType)) {
     if (trimmed.toLowerCase() === "true") return true;
     if (trimmed.toLowerCase() === "false") return false;
   }
 
-  if (/(int|numeric|decimal|double|real|serial|float)/.test(dataType)) {
+  // Inteiros: envia como number quando cabe em i64 com precisão; caso contrário
+  // mantém como string para evitar perda de precisão (Postgres aceita ambos).
+  if (/(^|[^a-z])(int|serial|smallint|bigint)/.test(dataType)) {
+    if (/^-?\d+$/.test(trimmed)) {
+      const n = Number(trimmed);
+      if (Number.isSafeInteger(n)) return n;
+      return trimmed; // bigint fora do range seguro -> mantém string
+    }
+  }
+
+  // Floats: number quando parseável.
+  if (/(double|real|float)/.test(dataType)) {
     const asNumber = Number(trimmed);
     if (Number.isFinite(asNumber)) return asNumber;
+  }
+
+  // Numeric/decimal: sempre mantém como string para preservar precisão.
+  if (/(numeric|decimal)/.test(dataType)) {
+    return trimmed;
   }
 
   if (dataType.includes("json")) {
@@ -140,6 +157,24 @@ function parseByType(raw: string, column: SchemaColumn): unknown {
     }
   }
 
+  // Arrays: se parece JSON, tenta parse; senão envia literal.
+  if (
+    dataType === "array" ||
+    dataType.startsWith("_") ||
+    dataType.endsWith("[]")
+  ) {
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return raw;
+      }
+    }
+  }
+
+  // Demais tipos (text, uuid, timestamp/timestamptz, date, time, bytea, inet, …)
+  // são enviados como string. O backend usa `typed_value_literal` e o Postgres
+  // faz o cast implícito para o tipo da coluna.
   return raw;
 }
 
