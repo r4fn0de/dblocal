@@ -10,6 +10,8 @@ import type {
   QueryResult,
   SaveChangesInput,
   SaveChangesResponse,
+  SchemaSummary,
+  SchemaTableDetails,
   TableRowsResponse,
   TableRef,
 } from "@/lib/types";
@@ -25,6 +27,12 @@ interface UseConnectionsReturn {
   getConnection: (id: string) => Promise<Connection | null>;
   executeQuery: (connectionId: string, sql: string) => Promise<QueryResult>;
   getSchema: (connectionId: string) => Promise<DatabaseSchema>;
+  getSchemaSummary: (connectionId: string) => Promise<SchemaSummary>;
+  getTableDetails: (
+    connectionId: string,
+    schema: string,
+    table: string,
+  ) => Promise<SchemaTableDetails>;
   tableListRows: (input: ListRowsInput) => Promise<TableRowsResponse>;
   tableSaveChanges: (input: SaveChangesInput) => Promise<SaveChangesResponse>;
   tableTruncate: (tableRef: TableRef) => Promise<void>;
@@ -144,6 +152,42 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  const getSchemaSummary = useCallback(
+    async (connectionId: string): Promise<SchemaSummary> => {
+      try {
+        return await invoke<SchemaSummary>("get_schema_summary_command", {
+          connectionId,
+        });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to fetch schema summary",
+        );
+      }
+    },
+    [],
+  );
+
+  const getTableDetails = useCallback(
+    async (
+      connectionId: string,
+      schema: string,
+      table: string,
+    ): Promise<SchemaTableDetails> => {
+      try {
+        return await invoke<SchemaTableDetails>("get_table_details_command", {
+          connectionId,
+          schema,
+          table,
+        });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to fetch table details",
+        );
+      }
+    },
+    [],
+  );
+
   const tableListRows = useCallback(
     async (input: ListRowsInput): Promise<TableRowsResponse> => {
       try {
@@ -160,7 +204,9 @@ export function useConnections(): UseConnectionsReturn {
   const tableSaveChanges = useCallback(
     async (input: SaveChangesInput): Promise<SaveChangesResponse> => {
       try {
-        return await invoke<SaveChangesResponse>("table_save_changes", { input });
+        return await invoke<SaveChangesResponse>("table_save_changes", {
+          input,
+        });
       } catch (err) {
         throw new Error(
           err instanceof Error ? err.message : "Failed to save table changes",
@@ -170,15 +216,18 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
-  const tableTruncate = useCallback(async (tableRef: TableRef): Promise<void> => {
-    try {
-      await invoke("table_truncate", { tableRef });
-    } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Failed to truncate table",
-      );
-    }
-  }, []);
+  const tableTruncate = useCallback(
+    async (tableRef: TableRef): Promise<void> => {
+      try {
+        await invoke("table_truncate", { tableRef });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to truncate table",
+        );
+      }
+    },
+    [],
+  );
 
   const tableFkLookup = useCallback(
     async (input: FkLookupInput): Promise<FkLookupResponse> => {
@@ -204,6 +253,8 @@ export function useConnections(): UseConnectionsReturn {
     getConnection,
     executeQuery,
     getSchema,
+    getSchemaSummary,
+    getTableDetails,
     tableListRows,
     tableSaveChanges,
     tableTruncate,

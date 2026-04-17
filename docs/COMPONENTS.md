@@ -239,6 +239,8 @@ interface SchemaTable {
   columns: SchemaColumn[];
   indexes: SchemaIndex[];
   foreign_keys: SchemaForeignKey[];
+  row_level_security: boolean;     // RLS enabled on table
+  policies: SchemaPolicy[];          // RLS policies (available since v0.1.1)
 }
 
 interface SchemaColumn {
@@ -253,6 +255,15 @@ interface SchemaIndex {
   is_unique: boolean;
   is_primary: boolean;
   column_names: string[];
+}
+
+interface SchemaPolicy {               // Added in v0.1.1
+  name: string;                        // Policy name
+  cmd: string;                          // Command: SELECT, INSERT, UPDATE, DELETE
+  permissive: boolean;                  // OR vs AND combining roles
+  roles: string[];                     // Roles the policy applies to
+  qual: string | null;                 // USING expression
+  with_check: string | null;           // WITH CHECK expression
 }
 ```
 

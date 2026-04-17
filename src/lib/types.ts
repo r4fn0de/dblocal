@@ -79,6 +79,30 @@ export interface DatabaseSchema {
   tables: SchemaTable[];
 }
 
+/** Tabela "leve" usada na sidebar — sem colunas/índices/FKs. */
+export interface SchemaTableSummary {
+  name: string;
+  schema: string;
+  has_rls: boolean;
+}
+
+/** Resumo de schema: apenas nomes de schemas e tabelas. */
+export interface SchemaSummary {
+  schemas: string[];
+  tables: SchemaTableSummary[];
+}
+
+/** Detalhes de uma única tabela, buscados sob demanda. */
+export interface SchemaTableDetails {
+  name: string;
+  schema: string;
+  has_rls: boolean;
+  columns: SchemaColumn[];
+  indexes: SchemaIndex[];
+  foreign_keys: SchemaForeignKey[];
+  rls_policies: SchemaPolicy[];
+}
+
 export interface TableRef {
   connectionId: string;
   schema: string;

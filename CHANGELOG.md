@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.1.1] - 2026-04-16
+
+### Added
+
+- **Row Level Security (RLS) Display** (`src/components/SchemaBrowser.tsx`, `src/lib/types.ts`)
+  - Added `SchemaPolicy` struct for RLS policy metadata
+  - Query PostgreSQL system catalogs for RLS status and table policies
+  - Extended `SchemaTable` with properly serialized RLS fields
+  - Added policies tree node with dedicated lock icon in schema browser
+  - Users can now inspect row-level security configuration per table
+
+### Performance
+
+- **Schema Fetch Optimization** (`src-tauri/src/commands/connection.rs`)
+  - Replaced N+1 query pattern with parallel bulk queries using `tokio::try_join!`
+  - 6 parallel aggregated database calls instead of sequential per-table queries
+  - Drastically improves schema load performance for databases with many tables
+
+### Refactored
+
+- **Code Formatting & Import Organization** (`src-tauri/src/commands/connection.rs`, `src/components/TableDataEditor.tsx`)
+  - Reordered Rust imports following standard language grouping conventions
+  - Wrapped overlong single-line expressions to improve code readability
+  - Original application logic and behavior remains fully unchanged
+  - Style and formatting adjustments only
+
+---
+
 ## [0.1.0] - 2026-04-16
 
 ### Added

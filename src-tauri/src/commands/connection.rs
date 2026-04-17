@@ -88,6 +88,40 @@ pub struct DatabaseSchema {
   pub tables: Vec<SchemaTable>,
 }
 
+/// Tabela "leve" para a listagem do Schema Browser — sem colunas/índices/FKs.
+///
+/// Usada por `get_schema_summary_command` para carregar a sidebar rapidamente.
+/// Os detalhes (colunas, índices, FKs, policies) são buscados sob demanda via
+/// `get_table_details_command`.
+#[derive(Debug, Serialize)]
+pub struct SchemaTableSummary {
+  pub name: String,
+  pub schema: String,
+  #[serde(rename = "has_rls")]
+  pub has_rls: bool,
+}
+
+/// Resumo do schema: apenas lista de schemas e tabelas (sem detalhes).
+#[derive(Debug, Serialize)]
+pub struct SchemaSummary {
+  pub schemas: Vec<String>,
+  pub tables: Vec<SchemaTableSummary>,
+}
+
+/// Detalhes de uma única tabela (colunas, índices, FKs, RLS policies).
+#[derive(Debug, Serialize)]
+pub struct SchemaTableDetails {
+  pub name: String,
+  pub schema: String,
+  #[serde(rename = "has_rls")]
+  pub has_rls: bool,
+  pub columns: Vec<SchemaColumn>,
+  pub indexes: Vec<SchemaIndex>,
+  pub foreign_keys: Vec<SchemaForeignKey>,
+  #[serde(rename = "rls_policies")]
+  pub rls_policies: Vec<SchemaPolicy>,
+}
+
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct TableRef {
   #[serde(rename = "connectionId")]
@@ -930,6 +964,224 @@ pub async fn get_schema_command(
   }
 
   Ok(DatabaseSchema { schemas, tables })
+}
+
+/// Resumo rápido do schema: apenas nomes de schemas e tabelas (com flag RLS).
+///
+/// Executa apenas 2 queries (schemas + tabelas) em paralelo — ideal para
+/// popular a sidebar em <100ms mesmo em bancos com centenas de tabelas.
+/// Os detalhes de cada tabela são carregados sob demanda via
+/// `get_table_details_command`.
+#[tauri::command]
+pub async fn get_schema_summary_command(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  connection_id: String,
+) -> Result<SchemaSummary, AppError> {
+  let pool = get_or_create_pool(&app, &state, &connection_id).await?;
+
+  let schemas_fut = sqlx::query_scalar::<_, String>(
+    "SELECT schema_name FROM information_schema.schemata
+     WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+     AND schema_name NOT LIKE 'pg_%'
+     ORDER BY schema_name",
+  )
+  .fetch_all(&pool);
+
+  let tables_fut = sqlx::query(
+    "SELECT n.nspname AS schema_name, c.relname AS table_name, c.relrowsecurity AS has_rls
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r'
+       AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND n.nspname NOT LIKE 'pg_%'
+     ORDER BY n.nspname, c.relname",
+  )
+  .fetch_all(&pool);
+
+  let (schemas, table_rows) = tokio::try_join!(schemas_fut, tables_fut)?;
+
+  let mut tables = Vec::with_capacity(table_rows.len());
+  for row in table_rows {
+    tables.push(SchemaTableSummary {
+      schema: row.try_get("schema_name")?,
+      name: row.try_get("table_name")?,
+      has_rls: row.try_get("has_rls").unwrap_or(false),
+    });
+  }
+
+  Ok(SchemaSummary { schemas, tables })
+}
+
+/// Detalhes de uma única tabela: colunas, índices, FKs e policies de RLS.
+///
+/// Executa as 4 queries em paralelo. Usado pelo frontend sob demanda,
+/// quando uma tabela é selecionada.
+#[tauri::command]
+pub async fn get_table_details_command(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  connection_id: String,
+  schema: String,
+  table: String,
+) -> Result<SchemaTableDetails, AppError> {
+  let pool = get_or_create_pool(&app, &state, &connection_id).await?;
+
+  let rls_fut = sqlx::query(
+    "SELECT c.relrowsecurity AS has_rls
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r' AND n.nspname = $1 AND c.relname = $2",
+  )
+  .bind(&schema)
+  .bind(&table)
+  .fetch_optional(&pool);
+
+  let columns_fut = sqlx::query(
+    "SELECT column_name, data_type, is_nullable, column_default
+     FROM information_schema.columns
+     WHERE table_schema = $1 AND table_name = $2
+     ORDER BY ordinal_position",
+  )
+  .bind(&schema)
+  .bind(&table)
+  .fetch_all(&pool);
+
+  let indexes_fut = sqlx::query(
+    "SELECT
+       i.relname  AS index_name,
+       ix.indisunique  AS is_unique,
+       ix.indisprimary AS is_primary,
+       array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS column_names
+     FROM pg_index ix
+     JOIN pg_class i ON i.oid = ix.indexrelid
+     JOIN pg_class t ON t.oid = ix.indrelid
+     JOIN pg_namespace n ON n.oid = t.relnamespace
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+     WHERE n.nspname = $1 AND t.relname = $2
+     GROUP BY i.relname, ix.indisunique, ix.indisprimary
+     ORDER BY i.relname",
+  )
+  .bind(&schema)
+  .bind(&table)
+  .fetch_all(&pool);
+
+  let fks_fut = sqlx::query(
+    "SELECT
+       tc.constraint_name,
+       kcu.column_name,
+       ccu.table_schema AS referenced_schema,
+       ccu.table_name  AS referenced_table,
+       ccu.column_name AS referenced_column
+     FROM information_schema.table_constraints tc
+     JOIN information_schema.key_column_usage kcu
+       ON tc.constraint_name = kcu.constraint_name
+      AND tc.table_schema = kcu.table_schema
+     JOIN information_schema.constraint_column_usage ccu
+       ON tc.constraint_name = ccu.constraint_name
+      AND tc.table_schema = ccu.table_schema
+     WHERE tc.constraint_type = 'FOREIGN KEY'
+       AND tc.table_schema = $1
+       AND tc.table_name = $2",
+  )
+  .bind(&schema)
+  .bind(&table)
+  .fetch_all(&pool);
+
+  let policies_fut = sqlx::query(
+    "SELECT
+       pol.polname AS name,
+       CASE
+         WHEN pol.polcmd = 'r' THEN 'SELECT'
+         WHEN pol.polcmd = 'a' THEN 'INSERT'
+         WHEN pol.polcmd = 'w' THEN 'UPDATE'
+         WHEN pol.polcmd = 'd' THEN 'DELETE'
+         WHEN pol.polcmd = '*' THEN 'ALL'
+         ELSE pol.polcmd::text
+       END AS kind,
+       COALESCE(
+         array_agg(DISTINCT rol.rolname) FILTER (WHERE rol.rolname IS NOT NULL),
+         ARRAY['PUBLIC']::name[]
+       ) AS roles,
+       pg_get_expr(pol.polqual, pol.polrelid)       AS using_expr,
+       pg_get_expr(pol.polwithcheck, pol.polrelid)  AS with_check_expr
+     FROM pg_policy pol
+     JOIN pg_class cls ON cls.oid = pol.polrelid
+     JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
+     LEFT JOIN pg_roles rol ON rol.oid = ANY(pol.polroles)
+     WHERE nsp.nspname = $1 AND cls.relname = $2
+     GROUP BY pol.polname, pol.polcmd, pol.polqual, pol.polwithcheck, pol.polrelid
+     ORDER BY pol.polname",
+  )
+  .bind(&schema)
+  .bind(&table)
+  .fetch_all(&pool);
+
+  let (rls_row, column_rows, index_rows, fk_rows, policy_rows) =
+    tokio::try_join!(rls_fut, columns_fut, indexes_fut, fks_fut, policies_fut)?;
+
+  let has_rls = rls_row
+    .as_ref()
+    .and_then(|r| r.try_get::<bool, _>("has_rls").ok())
+    .unwrap_or(false);
+
+  let mut columns = Vec::with_capacity(column_rows.len());
+  for row in column_rows {
+    columns.push(SchemaColumn {
+      name: row.try_get("column_name")?,
+      data_type: row.try_get("data_type")?,
+      is_nullable: row.try_get::<String, _>("is_nullable")? == "YES",
+      column_default: row.try_get("column_default").ok(),
+    });
+  }
+
+  let mut indexes = Vec::with_capacity(index_rows.len());
+  for row in index_rows {
+    let column_names: Vec<String> = row.try_get("column_names").unwrap_or_default();
+    indexes.push(SchemaIndex {
+      name: row.try_get("index_name")?,
+      is_unique: row.try_get("is_unique")?,
+      is_primary: row.try_get("is_primary")?,
+      column_names,
+    });
+  }
+
+  let mut foreign_keys = Vec::with_capacity(fk_rows.len());
+  for row in fk_rows {
+    let referenced_schema: String = row
+      .try_get("referenced_schema")
+      .unwrap_or_else(|_| schema.clone());
+    foreign_keys.push(SchemaForeignKey {
+      name: row.try_get("constraint_name")?,
+      column_name: row.try_get("column_name")?,
+      referenced_schema,
+      referenced_table: row.try_get("referenced_table")?,
+      referenced_column: row.try_get("referenced_column")?,
+    });
+  }
+
+  let mut rls_policies = Vec::with_capacity(policy_rows.len());
+  for row in policy_rows {
+    rls_policies.push(SchemaPolicy {
+      name: row.try_get("name").unwrap_or_default(),
+      kind: row.try_get("kind").unwrap_or_else(|_| "ALL".to_string()),
+      roles: row
+        .try_get("roles")
+        .unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
+      using_expr: row.try_get("using_expr").ok(),
+      with_check_expr: row.try_get("with_check_expr").ok(),
+    });
+  }
+
+  Ok(SchemaTableDetails {
+    schema,
+    name: table,
+    has_rls,
+    columns,
+    indexes,
+    foreign_keys,
+    rls_policies,
+  })
 }
 
 #[tauri::command]

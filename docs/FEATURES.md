@@ -162,6 +162,7 @@ Para cada tabela:
 | Trigger | `⚡` | Trigger |
 | Sequence | `🔢` | Sequência |
 | Type | `📋` | Tipo customizado |
+| Policy | `🔒` | Política de Row Level Security (RLS) |
 
 ---
 

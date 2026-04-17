@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronLeft,
   Copy,
@@ -11,7 +12,7 @@ import {
   Table2,
   Terminal,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
@@ -31,7 +32,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
-import type { Connection, SqlHistoryEntry, SqlSavedQuery } from "@/lib/types";
+import type {
+  Connection,
+  SchemaTable,
+  SchemaTableSummary,
+  SqlHistoryEntry,
+  SqlSavedQuery,
+} from "@/lib/types";
 
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
@@ -39,12 +46,27 @@ export const Route = createFileRoute("/database/$connectionId")({
 
 type SidebarSection = "overview" | "tables" | "sql-editor" | "settings";
 
+/** Item da sidebar com o `nameLower` pré-computado para buscas rápidas. */
+interface SidebarTable extends SchemaTableSummary {
+  nameLower: string;
+}
+
 function maskConnectionString(connection: Connection): string {
   if (connection.url) {
     return connection.url.replace(/(\/\/[^:/?#]+:)([^@]*)(@)/, "$1****$3");
   }
 
   return `postgres://${connection.username}:****@${connection.host}:${connection.port}/${connection.database}?sslmode=${connection.ssl_mode}`;
+}
+
+/** Debounce simples para evitar refiltrar a lista a cada keystroke. */
+function useDebouncedValue<T>(value: T, delayMs: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs]);
+  return debounced;
 }
 
 export function DatabaseConnectionPage() {
@@ -57,7 +79,8 @@ function DatabaseConnectionPageContent() {
   const {
     connections,
     refetch,
-    getSchema,
+    getSchemaSummary,
+    getTableDetails,
     executeQuery,
     tableListRows,
     tableSaveChanges,
@@ -73,6 +96,7 @@ function DatabaseConnectionPageContent() {
   );
   const [selectedTableKey, setSelectedTableKey] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState("");
+  const debouncedTableSearch = useDebouncedValue(tableSearch, 150);
   const [selectedSchema, setSelectedSchema] = useState<string | null>(() => {
     try {
       const stored = localStorage.getItem(`schema:${connectionId}`);
@@ -97,18 +121,17 @@ function DatabaseConnectionPageContent() {
   const isTablesSection = activeSection === "tables";
   const isSqlEditorSection = activeSection === "sql-editor";
 
-  // Carrega o schema via TanStack Query — com cache de 60s, dedupe e
-  // sem refetch ao trocar de aba.
+  // Summary: apenas nomes de schemas/tabelas (carregamento rápido).
   const {
-    data: schema = null,
+    data: schemaSummary = null,
     isLoading: isLoadingSchema,
     error: schemaQueryError,
-    refetch: refetchSchema,
+    refetch: refetchSchemaSummary,
   } = useQuery({
-    queryKey: ["schema", selectedConnection?.id],
+    queryKey: ["schema-summary", selectedConnection?.id],
     queryFn: () => {
       if (!selectedConnection) throw new Error("No connection selected");
-      return getSchema(selectedConnection.id);
+      return getSchemaSummary(selectedConnection.id);
     },
     enabled: Boolean(selectedConnection && isTablesSection),
   });
@@ -119,88 +142,132 @@ function DatabaseConnectionPageContent() {
       : "Failed to load tables"
     : null;
 
-  // Quando o schema carrega, garante que há uma tabela selecionada válida.
+  // Quando o summary carrega, garante uma tabela selecionada válida.
   useEffect(() => {
-    if (!schema) return;
+    if (!schemaSummary) return;
     setSelectedTableKey((current) => {
       if (
         current &&
-        schema.tables.some(
+        schemaSummary.tables.some(
           (table) => `${table.schema}.${table.name}` === current,
         )
       ) {
         return current;
       }
 
-      const defaultSchema = schema.schemas.includes("public")
+      const defaultSchema = schemaSummary.schemas.includes("public")
         ? "public"
-        : schema.schemas[0];
+        : schemaSummary.schemas[0];
       if (!defaultSchema) return null;
 
-      const firstTable = schema.tables
+      const firstTable = schemaSummary.tables
         .filter((table) => table.schema === defaultSchema)
         .sort((a, b) => a.name.localeCompare(b.name))[0];
 
       return firstTable ? `${firstTable.schema}.${firstTable.name}` : null;
     });
-  }, [schema]);
+  }, [schemaSummary]);
 
-  // Set default schema when schema data loads (or restore persisted choice)
+  // Default schema persistido em localStorage.
   useEffect(() => {
-    if (!schema || schema.schemas.length === 0) return;
-    if (selectedSchema && schema.schemas.includes(selectedSchema)) {
+    if (!schemaSummary || schemaSummary.schemas.length === 0) return;
+    if (selectedSchema && schemaSummary.schemas.includes(selectedSchema)) {
       try {
         localStorage.setItem(`schema:${connectionId}`, selectedSchema);
       } catch {}
       return;
     }
-    const defaultSchema = schema.schemas.includes("public")
+    const defaultSchema = schemaSummary.schemas.includes("public")
       ? "public"
-      : schema.schemas[0];
+      : schemaSummary.schemas[0];
     setSelectedSchema(defaultSchema);
     try {
       localStorage.setItem(`schema:${connectionId}`, defaultSchema);
     } catch {}
-  }, [schema, selectedSchema, connectionId]);
+  }, [schemaSummary, selectedSchema, connectionId]);
 
+  // Agrupa tabelas do summary por schema, já pré-computando nameLower
+  // uma única vez para busca eficiente.
   const tablesBySchema = useMemo(() => {
-    if (!schema) return [];
+    if (!schemaSummary) return [] as Array<[string, SidebarTable[]]>;
 
-    const grouped = new Map<string, typeof schema.tables>();
-    for (const table of schema.tables) {
+    const grouped = new Map<string, SidebarTable[]>();
+    for (const table of schemaSummary.tables) {
       const current = grouped.get(table.schema) ?? [];
-      current.push(table);
+      current.push({ ...table, nameLower: table.name.toLowerCase() });
       grouped.set(table.schema, current);
+    }
+    for (const arr of grouped.values()) {
+      arr.sort((a, b) => a.nameLower.localeCompare(b.nameLower));
     }
 
     return Array.from(grouped.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [schema]);
+  }, [schemaSummary]);
 
   const selectedSchemaTableCount = useMemo(() => {
     if (!selectedSchema) return 0;
     return tablesBySchema.find(([s]) => s === selectedSchema)?.[1].length ?? 0;
   }, [selectedSchema, tablesBySchema]);
 
-  const filteredTablesForSchema = useMemo(() => {
+  const filteredTablesForSchema = useMemo<SidebarTable[]>(() => {
     if (!selectedSchema) return [];
     const group = tablesBySchema.find(([s]) => s === selectedSchema);
     if (!group) return [];
-    return group[1]
-      .slice()
-      .filter((table) =>
-        table.name.toLowerCase().includes(tableSearch.trim().toLowerCase()),
-      )
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [selectedSchema, tablesBySchema, tableSearch]);
+    const needle = debouncedTableSearch.trim().toLowerCase();
+    if (!needle) return group[1];
+    return group[1].filter((table) => table.nameLower.includes(needle));
+  }, [selectedSchema, tablesBySchema, debouncedTableSearch]);
 
-  const selectedTable = useMemo(() => {
-    if (!selectedTableKey || !schema) return null;
-    return (
-      schema.tables.find(
-        (table) => `${table.schema}.${table.name}` === selectedTableKey,
-      ) ?? null
-    );
-  }, [schema, selectedTableKey]);
+  // Parse do selectedTableKey ("schema.name") — evita splits repetidos.
+  const selectedTableRef = useMemo(() => {
+    if (!selectedTableKey) return null;
+    const dotIdx = selectedTableKey.indexOf(".");
+    if (dotIdx <= 0) return null;
+    return {
+      schema: selectedTableKey.slice(0, dotIdx),
+      name: selectedTableKey.slice(dotIdx + 1),
+    };
+  }, [selectedTableKey]);
+
+  // Detalhes da tabela selecionada — LAZY, só busca quando necessário.
+  // Cache por (connection, schema, table) mantém navegação entre tabelas rápida.
+  const {
+    data: selectedTableDetails = null,
+    isLoading: isLoadingTableDetails,
+    error: tableDetailsError,
+  } = useQuery({
+    queryKey: [
+      "table-details",
+      selectedConnection?.id,
+      selectedTableRef?.schema,
+      selectedTableRef?.name,
+    ],
+    queryFn: () => {
+      if (!selectedConnection || !selectedTableRef) {
+        throw new Error("No table selected");
+      }
+      return getTableDetails(
+        selectedConnection.id,
+        selectedTableRef.schema,
+        selectedTableRef.name,
+      );
+    },
+    enabled: Boolean(selectedConnection && selectedTableRef && isTablesSection),
+  });
+
+  // Monta o SchemaTable esperado por TableDataEditor a partir dos detalhes.
+  const selectedTable = useMemo<SchemaTable | null>(() => {
+    if (!selectedTableDetails) return null;
+    return {
+      name: selectedTableDetails.name,
+      schema: selectedTableDetails.schema,
+      columns: selectedTableDetails.columns,
+      indexes: selectedTableDetails.indexes,
+      foreign_keys: selectedTableDetails.foreign_keys,
+      has_rls: selectedTableDetails.has_rls,
+      rls_policies: selectedTableDetails.rls_policies,
+    };
+  }, [selectedTableDetails]);
 
   const handleNewQuery = () => {
     if (!selectedConnection) return;
@@ -213,7 +280,7 @@ function DatabaseConnectionPageContent() {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await Promise.all([refetch(), refetchSchema()]);
+      await Promise.all([refetch(), refetchSchemaSummary()]);
     } finally {
       setIsRefreshing(false);
     }
@@ -267,6 +334,15 @@ function DatabaseConnectionPageContent() {
       "SQL workspace entrypoint. Use New Query to open /query with this connection selected.",
     settings: "Connection-specific settings will be managed here.",
   };
+
+  // Virtualização da lista de tabelas: renderiza apenas as linhas visíveis.
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+  const rowVirtualizer = useVirtualizer({
+    count: filteredTablesForSchema.length,
+    getScrollElement: () => listScrollRef.current,
+    estimateSize: () => 32,
+    overscan: 10,
+  });
 
   return (
     <div className="h-full bg-background/60 px-2 pb-3 pt-0 flex flex-col">
@@ -396,7 +472,7 @@ function DatabaseConnectionPageContent() {
         </aside>
 
         {isTablesSection && (
-          <aside className="w-72 border-y border-r bg-background/95 px-3 py-3 overflow-auto">
+          <aside className="w-72 border-y border-r bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-medium">Tables</p>
               {isLoadingSchema && (
@@ -404,46 +480,48 @@ function DatabaseConnectionPageContent() {
               )}
             </div>
 
-            {schema && schema.schemas.length > 0 && selectedSchema && (
-              <Select
-                value={selectedSchema}
-                onValueChange={(value) => {
-                  if (value) {
-                    setSelectedSchema(value);
-                    const firstTable = schema.tables
-                      .filter((table) => table.schema === value)
-                      .sort((a, b) => a.name.localeCompare(b.name))[0];
-                    setSelectedTableKey(
-                      firstTable
-                        ? `${firstTable.schema}.${firstTable.name}`
-                        : null,
-                    );
-                    try {
-                      localStorage.setItem(`schema:${connectionId}`, value);
-                    } catch {}
-                  }
-                }}
-              >
-                <SelectTrigger className="w-full mb-3" size="sm">
-                  <SelectValue placeholder="Select schema..." />
-                  {selectedSchema && selectedSchemaTableCount > 0 && (
-                    <Badge
-                      variant="secondary"
-                      className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
-                    >
-                      {selectedSchemaTableCount}
-                    </Badge>
-                  )}
-                </SelectTrigger>
-                <SelectContent>
-                  {schema.schemas.map((s) => (
-                    <SelectItem key={s} value={s}>
-                      {s}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
+            {schemaSummary &&
+              schemaSummary.schemas.length > 0 &&
+              selectedSchema && (
+                <Select
+                  value={selectedSchema}
+                  onValueChange={(value) => {
+                    if (value) {
+                      setSelectedSchema(value);
+                      const firstTable = tablesBySchema.find(
+                        ([s]) => s === value,
+                      )?.[1][0];
+                      setSelectedTableKey(
+                        firstTable
+                          ? `${firstTable.schema}.${firstTable.name}`
+                          : null,
+                      );
+                      try {
+                        localStorage.setItem(`schema:${connectionId}`, value);
+                      } catch {}
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full mb-3" size="sm">
+                    <SelectValue placeholder="Select schema..." />
+                    {selectedSchema && selectedSchemaTableCount > 0 && (
+                      <Badge
+                        variant="secondary"
+                        className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
+                      >
+                        {selectedSchemaTableCount}
+                      </Badge>
+                    )}
+                  </SelectTrigger>
+                  <SelectContent>
+                    {schemaSummary.schemas.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
 
             <Input
               value={tableSearch}
@@ -466,39 +544,56 @@ function DatabaseConnectionPageContent() {
                 </p>
               )}
 
-            <div className="space-y-0.5">
-              {filteredTablesForSchema.map((table) => {
-                const key = `${table.schema}.${table.name}`;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setSelectedTableKey(key)}
-                    className={`w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                      selectedTableKey === key
-                        ? "bg-muted"
-                        : "hover:bg-muted/60"
-                    }`}
-                  >
-                    <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                    <span className="flex-1 truncate">{table.name}</span>
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={<span className="inline-flex shrink-0" />}
-                      >
-                        {table.has_rls ? (
-                          <Lock className="h-3 w-3 text-cyan-500" />
-                        ) : (
-                          <LockOpen className="h-3 w-3 text-muted-foreground/30" />
-                        )}
-                      </TooltipTrigger>
-                      <TooltipContent side="top">
-                        {table.has_rls ? "RLS enabled" : "RLS disabled"}
-                      </TooltipContent>
-                    </Tooltip>
-                  </button>
-                );
-              })}
+            {/* Lista virtualizada — renderiza apenas as linhas visíveis. */}
+            <div
+              ref={listScrollRef}
+              className="flex-1 overflow-auto -mx-1 px-1"
+            >
+              <div
+                style={{
+                  height: `${rowVirtualizer.getTotalSize()}px`,
+                  width: "100%",
+                  position: "relative",
+                }}
+              >
+                {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                  const table = filteredTablesForSchema[virtualRow.index];
+                  if (!table) return null;
+                  const key = `${table.schema}.${table.name}`;
+                  const isSelected = selectedTableKey === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSelectedTableKey(key)}
+                      className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                        isSelected ? "bg-muted" : "hover:bg-muted/60"
+                      }`}
+                      style={{
+                        height: `${virtualRow.size}px`,
+                        transform: `translateY(${virtualRow.start}px)`,
+                      }}
+                    >
+                      <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span className="flex-1 truncate">{table.name}</span>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={<span className="inline-flex shrink-0" />}
+                        >
+                          {table.has_rls ? (
+                            <Lock className="h-3 w-3 text-cyan-500" />
+                          ) : (
+                            <LockOpen className="h-3 w-3 text-muted-foreground/30" />
+                          )}
+                        </TooltipTrigger>
+                        <TooltipContent side="top">
+                          {table.has_rls ? "RLS enabled" : "RLS disabled"}
+                        </TooltipContent>
+                      </Tooltip>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </aside>
         )}
@@ -525,6 +620,22 @@ function DatabaseConnectionPageContent() {
                 setSelectedTableKey(`${schemaName}.${tableName}`)
               }
             />
+          ) : isTablesSection && selectedConnection && selectedTableRef ? (
+            <div className="h-full flex items-center justify-center px-4">
+              {isLoadingTableDetails ? (
+                <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
+              ) : tableDetailsError ? (
+                <p className="text-sm text-destructive">
+                  {tableDetailsError instanceof Error
+                    ? tableDetailsError.message
+                    : "Failed to load table details"}
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Loading table details…
+                </p>
+              )}
+            </div>
           ) : isSqlEditorSection && selectedConnection ? (
             <SqlEditor
               connections={connections}
