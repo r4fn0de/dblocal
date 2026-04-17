@@ -199,6 +199,35 @@ function rowKeyFromPk(
   return `pk:${parts.join("|")}`;
 }
 
+function getDefaultColumnWidth(column: SchemaColumn): number {
+  const name = column.name.toLowerCase();
+  const type = column.data_type.toLowerCase();
+  const udt = (column.udt_name ?? "").toLowerCase();
+
+  // Larguras compactas estilo Neon/Supabase - baseadas no conteúdo típico
+  if (/(^|_)id$/.test(name) || /(^|_)id_/.test(name)) return 140;
+  if (/(bool)/.test(type)) return 80;
+  if (/(timestamp|timestamptz)/.test(type)) return 170;
+  if (/(date)/.test(type)) return 100;
+  if (/(time)/.test(type)) return 90;
+  if (/(uuid)/.test(type)) return 220;
+  if (/(json|jsonb)/.test(type)) return 200;
+  if (/(int|serial|smallint)/.test(type)) return 90;
+  if (/(bigint)/.test(type)) return 120;
+  if (/(numeric|decimal)/.test(type)) return 120;
+  if (/(double|real|float)/.test(type)) return 110;
+  if (/(text|varchar|char)/.test(type)) return 150;
+  if (/(bytea)/.test(type)) return 180;
+  if (/(inet|cidr)/.test(type)) return 130;
+  if (/(macaddr)/.test(type)) return 110;
+  if (type === "array" || udt.startsWith("_") || type.endsWith("[]"))
+    return 180;
+  if (type === "user-defined" || type === "USER-DEFINED".toLowerCase())
+    return 140;
+
+  return 120;
+}
+
 export function TableDataEditor({
   connectionId,
   table,
@@ -475,6 +504,20 @@ export function TableDataEditor({
     }
     return map;
   }, [table.columns]);
+
+  const defaultColumnWidths = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const column of table.columns) {
+      map[column.name] = getDefaultColumnWidth(column);
+    }
+    return map;
+  }, [table.columns]);
+
+  const resolveColumnWidth = useCallback(
+    (columnName: string) =>
+      columnWidths[columnName] ?? defaultColumnWidths[columnName] ?? 200,
+    [columnWidths, defaultColumnWidths],
+  );
 
   const findFkForColumn = useCallback(
     (column: string): SchemaForeignKey | undefined =>
@@ -885,13 +928,18 @@ export function TableDataEditor({
   // ── Column resizing ───────────────────────────────────────────
   const columnWidthsRef = useRef(columnWidths);
   columnWidthsRef.current = columnWidths;
+  const defaultColumnWidthsRef = useRef(defaultColumnWidths);
+  defaultColumnWidthsRef.current = defaultColumnWidths;
   const suppressInlineEditorMouseUpRef = useRef(false);
 
   const handleResizeMouseDown = useCallback(
     (column: string, event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
-      const currentWidth = columnWidthsRef.current[column] ?? 120;
+      const currentWidth =
+        columnWidthsRef.current[column] ??
+        defaultColumnWidthsRef.current[column] ??
+        200;
       resizeRef.current = {
         column,
         startX: event.clientX,
@@ -1215,20 +1263,21 @@ export function TableDataEditor({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-hidden">
         {isBlockingTableLoading ? (
           <div className="h-full flex items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <Table
-            className="min-h-full text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+            containerClassName="h-full overflow-auto"
+            className="min-h-full w-max table-fixed text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
             onKeyDown={handleTableKeyDown}
             tabIndex={0}
           >
             <TableHeader className="sticky top-0 z-10 bg-muted/40 backdrop-blur-sm border-b-2 border-border">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="w-12 min-w-12 border-r border-border px-2 text-center">
+                <TableHead className="sticky left-0 z-30 w-12 min-w-12 border-r border-border bg-background px-2 py-1 text-center h-8">
                   <div className="flex items-center justify-center">
                     {isAllSelected ? (
                       <Checkbox checked onCheckedChange={toggleSelectAll} />
@@ -1254,12 +1303,12 @@ export function TableDataEditor({
                   const sorted =
                     sort[0]?.column === columnName ? sort[0].direction : null;
                   const column = columnMap[columnName];
-                  const width = columnWidths[columnName];
+                  const width = resolveColumnWidth(columnName);
                   return (
                     <TableHead
                       key={columnName}
-                      className="cursor-pointer border-r border-border last:border-r-0 select-none hover:bg-muted/60 transition-colors relative group"
-                      style={width ? { width, minWidth: width } : undefined}
+                      className="cursor-pointer border-r border-border last:border-r-0 select-none hover:bg-muted/60 transition-colors relative group h-8 py-1 px-2"
+                      style={{ width, minWidth: width, maxWidth: width }}
                       onClick={() => {
                         setSort((current) => {
                           if (current[0]?.column !== columnName) {
@@ -1302,7 +1351,7 @@ export function TableDataEditor({
                   key={`insert:${insertIndex}`}
                   className="bg-emerald-500/5 hover:bg-emerald-500/10"
                 >
-                  <TableCell className="w-12 min-w-12 text-center text-muted-foreground border-r border-border px-2">
+                  <TableCell className="sticky left-0 z-20 w-12 min-w-12 border-r border-border bg-background px-2 py-0.5 text-center text-muted-foreground h-7">
                     N
                   </TableCell>
                   {visibleColumns.map((columnName) => {
@@ -1311,19 +1360,15 @@ export function TableDataEditor({
                       editingCell.insertIndex === insertIndex &&
                       editingCell.column === columnName;
                     const value = row[columnName];
-                    const colWidth = columnWidths[columnName];
                     const isFocusedInsert =
                       focusedCell?.rowKey === `insert:${insertIndex}` &&
                       focusedCell?.column === columnName;
+                    const width = resolveColumnWidth(columnName);
                     return (
                       <TableCell
                         key={`insert:${insertIndex}:${columnName}`}
-                        className={`group/cell relative font-mono align-middle border-r border-border last:border-r-0 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""} ${!colWidth ? "max-w-[280px]" : ""}`}
-                        style={
-                          colWidth
-                            ? { width: colWidth, minWidth: colWidth }
-                            : undefined
-                        }
+                        className={`group/cell relative truncate font-mono align-middle border-r border-border last:border-r-0 py-0.5 px-2 h-7 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
+                        style={{ width, minWidth: width, maxWidth: width }}
                         onDoubleClick={() =>
                           beginEditInsertCell(insertIndex, columnName)
                         }
@@ -1388,11 +1433,11 @@ export function TableDataEditor({
                         ) : (
                           <>
                             <span
-                              className={
+                              className={`block truncate whitespace-nowrap ${
                                 value === null || value === undefined
                                   ? "italic text-muted-foreground/60"
                                   : ""
-                              }
+                              }`}
                             >
                               {normalizeDisplay(value)}
                             </span>
@@ -1433,6 +1478,13 @@ export function TableDataEditor({
               {effectiveRows.map(({ row, rowKey, index }) => {
                 const isSelected = selectedRowKeys.has(rowKey);
                 const isRowUpdated = !!draftUpdates[rowKey];
+                const selectionCellBackground = isSelected
+                  ? "bg-muted"
+                  : isRowUpdated
+                    ? "bg-background"
+                    : index % 2 === 1
+                      ? "bg-background"
+                      : "bg-background";
                 return (
                   <TableRow
                     key={rowKey}
@@ -1441,7 +1493,7 @@ export function TableDataEditor({
                     onClick={(e) => handleRowClick(rowKey, index, e)}
                   >
                     <TableCell
-                      className="w-12 min-w-12 border-r border-border px-2"
+                      className={`sticky left-0 z-20 w-12 min-w-12 border-r border-border px-2 ${selectionCellBackground}`}
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="flex items-center justify-center">
@@ -1472,17 +1524,13 @@ export function TableDataEditor({
                       const fk = findFkForColumn(columnName);
                       const isNull =
                         effectiveValue === null || effectiveValue === undefined;
-                      const colWidth = columnWidths[columnName];
+                      const width = resolveColumnWidth(columnName);
 
                       return (
                         <TableCell
                           key={`${rowKey}:${columnName}`}
-                          className={`group/cell relative font-mono align-middle truncate border-r border-border last:border-r-0 ${!colWidth ? "max-w-[280px]" : ""} ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
-                          style={
-                            colWidth
-                              ? { width: colWidth, minWidth: colWidth }
-                              : undefined
-                          }
+                          className={`group/cell relative font-mono align-middle truncate border-r border-border last:border-r-0 py-0.5 px-2 h-7 ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
+                          style={{ width, minWidth: width, maxWidth: width }}
                           title={normalizeDisplay(effectiveValue)}
                           onDoubleClick={() =>
                             beginEditExistingCell(rowKey, row, columnName)
@@ -1578,13 +1626,13 @@ export function TableDataEditor({
                           ) : (
                             <>
                               <span
-                                className={
+                                className={`block truncate whitespace-nowrap ${
                                   draftValue !== undefined
                                     ? "text-amber-700 dark:text-amber-400"
                                     : isNull
                                       ? "italic text-muted-foreground/60"
                                       : ""
-                                }
+                                }`}
                               >
                                 {normalizeDisplay(effectiveValue)}
                                 {fk ? (
