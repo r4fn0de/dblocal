@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod error;
 pub mod models;
+pub mod pg_server;
 pub mod store;
 
 use commands::connection::{
@@ -9,6 +10,12 @@ use commands::connection::{
   save_connection_command, table_fk_lookup, table_list_rows, table_save_changes, table_truncate,
   test_connection, ConnectionState,
 };
+use commands::local_db::{
+  create_local_db, delete_local_db, get_local_db_status, list_local_dbs, start_local_db,
+  stop_local_db, LocalDbState,
+};
+use commands::local_query::execute_local_query;
+use pg_server::PgInstanceManager;
 use tauri::Manager;
 
 #[cfg(target_os = "macos")]
@@ -28,6 +35,16 @@ pub fn run() -> Result<(), tauri::Error> {
     .plugin(tauri_plugin_os::init())
     .setup(|app| {
       let window = app.get_webview_window("main").unwrap();
+
+      let data_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+        .join("pg-instances");
+      std::fs::create_dir_all(&data_dir).ok();
+
+      let manager = PgInstanceManager::new(data_dir.clone()).expect("Failed to create PgInstanceManager");
+      app.manage(LocalDbState { manager, data_dir });
 
       #[cfg(target_os = "macos")]
       {
@@ -55,7 +72,14 @@ pub fn run() -> Result<(), tauri::Error> {
       table_list_rows,
       table_save_changes,
       table_truncate,
-      table_fk_lookup
+      table_fk_lookup,
+      create_local_db,
+      start_local_db,
+      stop_local_db,
+      delete_local_db,
+      list_local_dbs,
+      get_local_db_status,
+      execute_local_query
     ])
     .run(tauri::generate_context!())
 }

@@ -1,6 +1,5 @@
-import type { PGlite } from "@electric-sql/pglite";
+import { invoke } from "@tauri-apps/api/core";
 import type {
-  ColumnMeta,
   DatabaseSchema,
   FkLookupInput,
   FkLookupResponse,
@@ -19,73 +18,109 @@ import {
   DbSourceUnsupportedError,
 } from "./types";
 
+function rethrow(action: string, err: unknown): never {
+  throw new Error(err instanceof Error ? err.message : `Failed to ${action}`);
+}
+
 export interface LocalDbSourceConfig {
   dbId: string;
   label: string;
-  getDb: () => Promise<PGlite>;
 }
 
 export class LocalDbSource implements DbSource {
   readonly identity: DbSourceIdentity;
-  private readonly getDb: () => Promise<PGlite>;
 
   constructor(config: LocalDbSourceConfig) {
     this.identity = { kind: "local", id: config.dbId, label: config.label };
-    this.getDb = config.getDb;
   }
 
   async executeQuery(sql: string): Promise<QueryResult> {
-    const db = await this.getDb();
     try {
-      const result = await db.query(sql);
-      const columns: ColumnMeta[] = result.fields.map((field) => ({
-        name: field.name,
-        type_name: String(field.dataTypeID),
-      }));
-      const rows = result.rows.map((row) =>
-        result.fields.map((field) => {
-          const typedRow = row as Record<string, unknown>;
-          const value = typedRow[field.name];
-          if (value === null || value === undefined) return null;
-          if (value instanceof Date) return value.toISOString();
-          if (typeof value === "bigint") return Number(value);
-          return value;
-        }),
-      );
-      return { columns, rows, row_count: rows.length };
+      return await invoke<QueryResult>("execute_local_query", {
+        id: this.identity.id,
+        sql,
+      });
     } catch (err) {
-      throw new Error(err instanceof Error ? err.message : "Query failed");
+      rethrow("execute query", err);
     }
   }
 
-  getSchema(): Promise<DatabaseSchema> {
-    throw new DbSourceUnsupportedError("local", "getSchema");
+  async getSchema(): Promise<DatabaseSchema> {
+    try {
+      return await invoke<DatabaseSchema>("get_schema_command", {
+        connectionId: this.identity.id,
+      });
+    } catch (err) {
+      rethrow("fetch schema", err);
+    }
   }
 
-  getSchemaSummary(): Promise<SchemaSummary> {
-    throw new DbSourceUnsupportedError("local", "getSchemaSummary");
+  async getSchemaSummary(): Promise<SchemaSummary> {
+    try {
+      return await invoke<SchemaSummary>("get_schema_summary_command", {
+        connectionId: this.identity.id,
+      });
+    } catch (err) {
+      rethrow("fetch schema summary", err);
+    }
   }
 
-  getTableDetails(
-    _schema: string,
-    _table: string,
+  async getTableDetails(
+    schema: string,
+    table: string,
   ): Promise<SchemaTableDetails> {
-    throw new DbSourceUnsupportedError("local", "getTableDetails");
+    try {
+      return await invoke<SchemaTableDetails>("get_table_details_command", {
+        connectionId: this.identity.id,
+        schema,
+        table,
+      });
+    } catch (err) {
+      rethrow("fetch table details", err);
+    }
   }
 
-  tableListRows(_input: ListRowsInput): Promise<TableRowsResponse> {
-    throw new DbSourceUnsupportedError("local", "tableListRows");
+  async tableListRows(input: ListRowsInput): Promise<TableRowsResponse> {
+    try {
+      return await invoke<TableRowsResponse>("table_list_rows", {
+        connectionId: this.identity.id,
+        ...input,
+      });
+    } catch (err) {
+      rethrow("list rows", err);
+    }
   }
 
-  tableSaveChanges(_input: SaveChangesInput): Promise<SaveChangesResponse> {
-    throw new DbSourceUnsupportedError("local", "tableSaveChanges");
+  async tableSaveChanges(input: SaveChangesInput): Promise<SaveChangesResponse> {
+    try {
+      return await invoke<SaveChangesResponse>("table_save_changes", {
+        connectionId: this.identity.id,
+        ...input,
+      });
+    } catch (err) {
+      rethrow("save changes", err);
+    }
   }
 
-  tableTruncate(_tableRef: TableRef): Promise<void> {
-    throw new DbSourceUnsupportedError("local", "tableTruncate");
+  async tableTruncate(tableRef: TableRef): Promise<void> {
+    try {
+      return await invoke<void>("table_truncate", {
+        connectionId: this.identity.id,
+        tableRef,
+      });
+    } catch (err) {
+      rethrow("truncate table", err);
+    }
   }
 
-  tableFkLookup(_input: FkLookupInput): Promise<FkLookupResponse> {
-    throw new DbSourceUnsupportedError("local", "tableFkLookup");
+  async tableFkLookup(input: FkLookupInput): Promise<FkLookupResponse> {
+    try {
+      return await invoke<FkLookupResponse>("table_fk_lookup", {
+        connectionId: this.identity.id,
+        ...input,
+      });
+    } catch (err) {
+      rethrow("fk lookup", err);
+    }
   }
 }

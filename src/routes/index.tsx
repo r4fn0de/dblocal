@@ -100,7 +100,7 @@ export function Home() {
     : null;
 
   return (
-    <div className="h-full bg-background/60 px-2 pb-3 pt-0 flex flex-col">
+    <div className="h-full flex flex-col">
       <div className="border rounded-lg p-4 flex-1 flex flex-col bg-background">
         <div className="flex items-center justify-between mb-4">
           <span className="text-sm font-medium text-muted-foreground">

@@ -106,89 +106,91 @@ export function LocalDbPage() {
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b bg-card">
-        <div className="flex items-center gap-4">
-          <Link to="/">
-            <Button variant="ghost" size="sm" className="gap-2">
-              <ArrowLeft className="h-4 w-4" />
-              Back
-            </Button>
-          </Link>
+      <div className="border rounded-lg flex-1 flex flex-col bg-background overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between p-4 border-b bg-card">
+          <div className="flex items-center gap-4">
+            <Link to="/">
+              <Button variant="ghost" size="sm" className="gap-2">
+                <ArrowLeft className="h-4 w-4" />
+                Back
+              </Button>
+            </Link>
+            <div className="flex items-center gap-2">
+              <Database className="h-5 w-5 text-green-500" />
+              <h1 className="font-semibold">Local Database (PGlite)</h1>
+              <span className="text-xs bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 px-2 py-0.5 rounded">
+                {isReady ? "Ready" : "Loading"}
+              </span>
+            </div>
+          </div>
+
           <div className="flex items-center gap-2">
-            <Database className="h-5 w-5 text-green-500" />
-            <h1 className="font-semibold">Local Database (PGlite)</h1>
-            <span className="text-xs bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 px-2 py-0.5 rounded">
-              {isReady ? "Ready" : "Loading"}
-            </span>
+            <AlertDialog>
+              <AlertDialogTrigger>
+                <Button variant="outline" size="sm" className="gap-2">
+                  <Trash2 className="h-4 w-4" />
+                  Clear Data
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Clear all data?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This will drop all tables and data in your local database.
+                    This action cannot be undone.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleClearData}>
+                    Clear
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            <Button
+              onClick={handleExecute}
+              disabled={!isReady || isExecuting || !sql.trim()}
+              className="gap-2"
+            >
+              {isExecuting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4" />
+              )}
+              Run Query
+            </Button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <AlertDialog>
-            <AlertDialogTrigger>
-              <Button variant="outline" size="sm" className="gap-2">
-                <Trash2 className="h-4 w-4" />
-                Clear Data
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Clear all data?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will drop all tables and data in your local database.
-                  This action cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction onClick={handleClearData}>
-                  Clear
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+        {/* Main Content */}
+        <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
+          {/* Editor */}
+          <div className="flex-1 min-h-[200px] border rounded-md overflow-hidden">
+            <Editor
+              height="100%"
+              defaultLanguage="sql"
+              value={sql}
+              onChange={(value) => setSql(value || "")}
+              theme="vs-dark"
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                lineNumbers: "on",
+                roundedSelection: false,
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                padding: { top: 16 },
+              }}
+            />
+          </div>
 
-          <Button
-            onClick={handleExecute}
-            disabled={!isReady || isExecuting || !sql.trim()}
-            className="gap-2"
-          >
-            {isExecuting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Play className="h-4 w-4" />
-            )}
-            Run Query
-          </Button>
-        </div>
-      </div>
-
-      {/* Main Content */}
-      <div className="flex-1 flex flex-col p-4 gap-4 min-h-0">
-        {/* Editor */}
-        <div className="flex-1 min-h-[200px] border rounded-md overflow-hidden">
-          <Editor
-            height="100%"
-            defaultLanguage="sql"
-            value={sql}
-            onChange={(value) => setSql(value || "")}
-            theme="vs-dark"
-            options={{
-              minimap: { enabled: false },
-              fontSize: 14,
-              lineNumbers: "on",
-              roundedSelection: false,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              padding: { top: 16 },
-            }}
-          />
-        </div>
-
-        {/* Results */}
-        <div className="h-1/3 min-h-[150px]">
-          <QueryResults result={result} error={queryError} />
+          {/* Results */}
+          <div className="h-1/3 min-h-[150px]">
+            <QueryResults result={result} error={queryError} />
+          </div>
         </div>
       </div>
     </div>

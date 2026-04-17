@@ -55,15 +55,19 @@ export const RootComponent: React.FC = () => {
       <head>
         <HeadContent />
       </head>
-      <body className="antialiased">
+      <body className="antialiased h-screen overflow-hidden">
         <QueryClientProvider client={queryClient}>
           <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
             <TooltipProvider>
-              {/* Custom TitleBar - System Aware */}
-              <TitleBar />
-              {/* Content area - adjusts based on platform */}
-              <div className="h-[calc(100vh-2rem)] overflow-auto relative">
-                <AnimatedOutlet />
+              <div className="h-screen flex flex-col overflow-hidden">
+                {/* Custom TitleBar - System Aware */}
+                <TitleBar />
+                {/* Content area - adjusts based on platform */}
+                <div className="flex-1 min-h-0 overflow-hidden relative bg-background/60">
+                  <div className="page-frame">
+                    <AnimatedOutlet />
+                  </div>
+                </div>
               </div>
             </TooltipProvider>
           </ThemeProvider>

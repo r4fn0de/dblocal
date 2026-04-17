@@ -1222,7 +1222,7 @@ export function TableDataEditor({
           </div>
         ) : (
           <Table
-            className="text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+            className="min-h-full text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
             onKeyDown={handleTableKeyDown}
             tabIndex={0}
           >
@@ -1296,7 +1296,7 @@ export function TableDataEditor({
                 })}
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="align-top">
               {draftInserts.map((row, insertIndex) => (
                 <TableRow
                   key={`insert:${insertIndex}`}
@@ -1643,7 +1643,7 @@ export function TableDataEditor({
               })}
 
               {effectiveRows.length === 0 && draftInserts.length === 0 && (
-                <TableRow>
+                <TableRow className="hover:bg-transparent">
                   <TableCell
                     colSpan={Math.max(visibleColumns.length + 1, 1)}
                     className="text-center py-8 text-muted-foreground/70 border-r-0"

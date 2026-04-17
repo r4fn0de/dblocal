@@ -51,26 +51,30 @@ export function QueryPage() {
   };
 
   return (
-    <div className="h-full flex">
-      {/* Schema Browser Sidebar */}
-      <div className="w-72 border-r bg-muted/50 flex flex-col">
-        <SchemaBrowser
-          schema={schema}
-          isLoading={isLoadingSchema}
-          error={schemaError}
-          onRefresh={handleRefreshSchema}
-        />
-      </div>
+    <div className="h-full flex flex-col">
+      <div className="border rounded-lg flex-1 flex flex-col bg-background overflow-hidden">
+        <div className="flex-1 flex min-h-0">
+          {/* Schema Browser Sidebar */}
+          <div className="w-72 border-r bg-muted/50 flex flex-col">
+            <SchemaBrowser
+              schema={schema}
+              isLoading={isLoadingSchema}
+              error={schemaError}
+              onRefresh={handleRefreshSchema}
+            />
+          </div>
 
-      {/* SQL Editor */}
-      <div className="flex-1 flex flex-col">
-        <div className="flex-1 p-4">
-          <SqlEditor
-            connections={connections}
-            selectedConnection={effectiveSelectedConnection}
-            onSelectConnection={setSelectedConnection}
-            executeQuery={executeQuery}
-          />
+          {/* SQL Editor */}
+          <div className="flex-1 flex flex-col">
+            <div className="flex-1 p-4">
+              <SqlEditor
+                connections={connections}
+                selectedConnection={effectiveSelectedConnection}
+                onSelectConnection={setSelectedConnection}
+                executeQuery={executeQuery}
+              />
+            </div>
+          </div>
         </div>
       </div>
     </div>

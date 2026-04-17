@@ -46,9 +46,25 @@ impl From<serde_json::Error> for AppError {
 }
 
 impl From<std::io::Error> for AppError {
-  fn from(err: std::io::Error) -> Self {
-    Self {
-      message: format!("IO error: {err}"),
+    fn from(err: std::io::Error) -> Self {
+        Self {
+            message: format!("IO error: {err}"),
+        }
     }
-  }
+}
+
+impl From<anyhow::Error> for AppError {
+    fn from(err: anyhow::Error) -> Self {
+        Self {
+            message: err.to_string(),
+        }
+    }
+}
+
+impl AppError {
+    pub fn anyhow(err: anyhow::Error) -> Self {
+        Self {
+            message: err.to_string(),
+        }
+    }
 }

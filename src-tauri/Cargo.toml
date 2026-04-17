@@ -28,8 +28,8 @@ sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "macro
 # Async runtime
 tokio = { version = "1", features = ["full"] }
 
-# Proxy Postgres -> PGlite
-pgwire = { version = "0.3", features = ["tokio"] }
+# Postgres local embedded
+postgresql_embedded = "0.20"
 
 # Window effects (blur/vibrancy)
 window-vibrancy = "0.5"

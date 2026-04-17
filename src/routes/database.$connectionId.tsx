@@ -379,9 +379,9 @@ function DatabaseConnectionPageContent() {
   });
 
   return (
-    <div className="h-full bg-background/60 px-2 pb-3 pt-0 flex flex-col">
+    <div className="h-full flex flex-col">
       <div className="flex-1 flex min-h-0">
-        <aside className="w-11 bg-background border rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
+        <aside className="w-11 min-h-0 bg-background border rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -506,7 +506,7 @@ function DatabaseConnectionPageContent() {
         </aside>
 
         {isTablesSection && (
-          <aside className="w-72 border-y border-r bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
+          <aside className="w-72 min-h-0 border-y border-r bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-medium">Tables</p>
               {isLoadingSchema && (
@@ -645,7 +645,7 @@ function DatabaseConnectionPageContent() {
           />
         )}
 
-        <main className="flex-1 min-w-0 bg-background border rounded-r-lg overflow-hidden">
+        <main className="flex-1 min-w-0 min-h-0 bg-background border rounded-r-lg overflow-hidden">
           {isTablesSection && tableForEditor && selectedConnection ? (
             <TableDataEditor
               connectionId={selectedConnection.id}
