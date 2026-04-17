@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Check, ChevronDown, Database, Minus, Square, X } from "lucide-react";
 import { useMatches, useNavigate } from "@tanstack/react-router";
 import { useConnections } from "@/hooks/useConnections";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Breadcrumb,
@@ -123,7 +124,9 @@ export function TitleBar() {
                           >
                             <Database className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
                             {conn.name || conn.id.slice(0, 8)}
-                            {conn.id === connectionId && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
+                            {conn.id === connectionId && (
+                              <Check className="ml-auto h-3.5 w-3.5 text-primary" />
+                            )}
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>
@@ -145,6 +148,10 @@ export function TitleBar() {
             </motion.span>
           )}
         </AnimatePresence>
+        {/* Right side: Theme Toggle */}
+        <div className="ml-auto flex items-center pr-3">
+          <ThemeToggle />
+        </div>
       </div>
     );
   }
@@ -192,7 +199,9 @@ export function TitleBar() {
                       >
                         <Database className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
                         {conn.name || conn.id.slice(0, 8)}
-                        {conn.id === connectionId && <Check className="ml-auto h-3.5 w-3.5 text-primary" />}
+                        {conn.id === connectionId && (
+                          <Check className="ml-auto h-3.5 w-3.5 text-primary" />
+                        )}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -205,8 +214,11 @@ export function TitleBar() {
         )}
       </div>
 
-      {/* Window Controls - Right side */}
+      {/* Right side: Theme Toggle + Window Controls */}
       <div className="flex items-center">
+        <div className="flex items-center px-2">
+          <ThemeToggle />
+        </div>
         <Button
           variant="ghost"
           size="icon"
