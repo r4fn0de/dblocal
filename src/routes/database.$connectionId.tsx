@@ -3,6 +3,8 @@ import {
   ChevronLeft,
   Copy,
   Database,
+  Lock,
+  LockOpen,
   RefreshCw,
   Settings,
   Table2,
@@ -460,13 +462,28 @@ function DatabaseConnectionPageContent() {
                     key={key}
                     type="button"
                     onClick={() => setSelectedTableKey(key)}
-                    className={`w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                    className={`w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
                       selectedTableKey === key
                         ? "bg-muted"
                         : "hover:bg-muted/60"
                     }`}
                   >
-                    {table.name}
+                    <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                    <span className="flex-1 truncate">{table.name}</span>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span className="inline-flex shrink-0">
+                          {table.has_rls ? (
+                            <Lock className="h-3 w-3 text-cyan-500" />
+                          ) : (
+                            <LockOpen className="h-3 w-3 text-muted-foreground/30" />
+                          )}
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side="top">
+                        {table.has_rls ? "RLS enabled" : "RLS disabled"}
+                      </TooltipContent>
+                    </Tooltip>
                   </button>
                 );
               })}

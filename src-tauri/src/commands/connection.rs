@@ -57,6 +57,16 @@ pub struct SchemaForeignKey {
   pub referenced_column: String,
 }
 
+/// Política de RLS (Schema Browser).
+#[derive(Debug, Serialize, Clone)]
+pub struct SchemaPolicy {
+  pub name: String,
+  pub kind: String,
+  pub roles: Vec<String>,
+  pub using_expr: Option<String>,
+  pub with_check_expr: Option<String>,
+}
+
 /// Tabela no schema (Schema Browser).
 #[derive(Debug, Serialize)]
 pub struct SchemaTable {
@@ -65,6 +75,10 @@ pub struct SchemaTable {
   pub columns: Vec<SchemaColumn>,
   pub indexes: Vec<SchemaIndex>,
   pub foreign_keys: Vec<SchemaForeignKey>,
+  #[serde(rename = "has_rls")]
+  pub has_rls: bool,
+  #[serde(rename = "rls_policies")]
+  pub rls_policies: Vec<SchemaPolicy>,
 }
 
 /// Schema do banco de dados.
@@ -803,12 +817,71 @@ pub async fn get_schema_command(
       });
     }
 
+    // Busca RLS (Row Level Security) status e políticas
+    let rls_row = sqlx::query(
+      "SELECT relrowsecurity FROM pg_class WHERE relname = $1 AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2)",
+    )
+    .bind(&table_name)
+    .bind(&schema)
+    .fetch_optional(&pool)
+    .await?;
+
+    let has_rls = rls_row
+      .as_ref()
+      .and_then(|row| row.try_get::<bool, _>("relrowsecurity").ok())
+      .unwrap_or(false);
+
+    let policy_rows = sqlx::query(
+      "SELECT
+        pol.polname AS name,
+        CASE
+          WHEN pol.polcmd = 'r' THEN 'SELECT'
+          WHEN pol.polcmd = 'a' THEN 'INSERT'
+          WHEN pol.polcmd = 'w' THEN 'UPDATE'
+          WHEN pol.polcmd = 'd' THEN 'DELETE'
+          WHEN pol.polcmd = '*' THEN 'ALL'
+          ELSE pol.polcmd
+        END AS kind,
+        COALESCE(
+          array_agg(DISTINCT rol.rolname) FILTER (WHERE rol.rolname IS NOT NULL),
+          ARRAY['PUBLIC']::name[]
+        ) AS roles,
+        pg_get_expr(pol.polqual, pol.polrelid) AS using_expr,
+        pg_get_expr(pol.polwithcheck, pol.polrelid) AS with_check_expr
+       FROM pg_policy pol
+       JOIN pg_class cls ON cls.oid = pol.polrelid
+       JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
+       LEFT JOIN pg_roles rol ON rol.oid = ANY(pol.polroles)
+       WHERE cls.relname = $1
+       AND nsp.nspname = $2
+       GROUP BY pol.polname, pol.polcmd, pol.polqual, pol.polwithcheck, pol.polrelid
+       ORDER BY pol.polname",
+    )
+    .bind(&table_name)
+    .bind(&schema)
+    .fetch_all(&pool)
+    .await
+    .unwrap_or_default();
+
+    let rls_policies = policy_rows
+      .into_iter()
+      .map(|row| SchemaPolicy {
+        name: row.try_get("name").unwrap_or_default(),
+        kind: row.try_get("kind").unwrap_or_else(|_| "ALL".to_string()),
+        roles: row.try_get("roles").unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
+        using_expr: row.try_get("using_expr").ok(),
+        with_check_expr: row.try_get("with_check_expr").ok(),
+      })
+      .collect::<Vec<_>>();
+
     tables.push(SchemaTable {
       name: table_name,
       schema,
       columns,
       indexes,
       foreign_keys,
+      has_rls,
+      rls_policies,
     });
   }
 

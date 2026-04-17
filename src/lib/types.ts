@@ -56,12 +56,22 @@ export interface SchemaForeignKey {
   referenced_column: string;
 }
 
+export interface SchemaPolicy {
+  name: string;
+  kind: string;
+  roles: string[];
+  using_expr: string | null;
+  with_check_expr: string | null;
+}
+
 export interface SchemaTable {
   name: string;
   schema: string;
   columns: SchemaColumn[];
   indexes: SchemaIndex[];
   foreign_keys: SchemaForeignKey[];
+  has_rls: boolean;
+  rls_policies: SchemaPolicy[];
 }
 
 export interface DatabaseSchema {

@@ -9,9 +9,17 @@ import {
   Link2,
   Hash,
   Loader2,
+  Lock,
+  LockKeyhole,
+  LockOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { DatabaseSchema, SchemaTable } from "@/lib/types";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import type { DatabaseSchema, SchemaPolicy, SchemaTable } from "@/lib/types";
 
 interface SchemaBrowserProps {
   schema: DatabaseSchema | null;
@@ -25,7 +33,8 @@ type TreeNode =
   | { type: "table"; table: SchemaTable }
   | { type: "columns"; columns: SchemaTable["columns"] }
   | { type: "indexes"; indexes: SchemaTable["indexes"] }
-  | { type: "foreignKeys"; fks: SchemaTable["foreign_keys"] };
+  | { type: "foreignKeys"; fks: SchemaTable["foreign_keys"] }
+  | { type: "policies"; policies: SchemaPolicy[] };
 
 function SchemaNode({
   node,
@@ -50,6 +59,8 @@ function SchemaNode({
         return `indexes:${node.indexes[0]?.name || "empty"}`;
       case "foreignKeys":
         return `fks:${node.fks[0]?.name || "empty"}`;
+      case "policies":
+        return `policies:${node.policies[0]?.name || "empty"}`;
     }
   };
 
@@ -68,6 +79,8 @@ function SchemaNode({
         return <Hash className="h-4 w-4 text-purple-500" />;
       case "foreignKeys":
         return <Link2 className="h-4 w-4 text-orange-500" />;
+      case "policies":
+        return <LockKeyhole className="h-4 w-4 text-cyan-500" />;
     }
   };
 
@@ -83,6 +96,8 @@ function SchemaNode({
         return `Indexes (${node.indexes.length})`;
       case "foreignKeys":
         return `Foreign Keys (${node.fks.length})`;
+      case "policies":
+        return `RLS Policies (${node.policies.length})`;
     }
   };
 
@@ -98,6 +113,8 @@ function SchemaNode({
       children.push({ type: "indexes", indexes: node.table.indexes });
     if (node.table.foreign_keys.length > 0)
       children.push({ type: "foreignKeys", fks: node.table.foreign_keys });
+    if (node.table.rls_policies.length > 0)
+      children.push({ type: "policies", policies: node.table.rls_policies });
   }
 
   return (
@@ -120,6 +137,22 @@ function SchemaNode({
         {children.length === 0 && <span className="w-4" />}
         {renderIcon()}
         <span className="ml-1">{renderLabel()}</span>
+        {node.type === "table" &&
+          (node.table.has_rls ? (
+            <Tooltip>
+              <TooltipTrigger className="contents">
+                <Lock className="h-3 w-3 text-cyan-500" />
+              </TooltipTrigger>
+              <TooltipContent side="top">RLS enabled</TooltipContent>
+            </Tooltip>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger className="contents">
+                <LockOpen className="h-3 w-3 text-muted-foreground/40" />
+              </TooltipTrigger>
+              <TooltipContent side="top">RLS disabled</TooltipContent>
+            </Tooltip>
+          ))}
       </button>
 
       {isExpanded && (
@@ -190,6 +223,40 @@ function SchemaNode({
             </div>
           )}
 
+          {node.type === "policies" && (
+            <div className="pl-8">
+              {node.policies.map((policy) => (
+                <div
+                  key={policy.name}
+                  className="flex flex-col gap-0.5 py-1 px-2 text-xs text-muted-foreground"
+                >
+                  <div className="flex items-center gap-2">
+                    <LockKeyhole className="h-3 w-3 text-cyan-500" />
+                    <span className="font-medium text-foreground">
+                      {policy.name}
+                    </span>
+                    <span className="text-[10px] bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 px-1.5 rounded font-medium">
+                      {policy.kind}
+                    </span>
+                    <span className="text-[10px] bg-muted px-1.5 rounded">
+                      {policy.roles.join(", ")}
+                    </span>
+                  </div>
+                  {policy.using_expr && (
+                    <div className="pl-5 font-mono text-[10px] text-muted-foreground/80">
+                      USING: {policy.using_expr}
+                    </div>
+                  )}
+                  {policy.with_check_expr && (
+                    <div className="pl-5 font-mono text-[10px] text-muted-foreground/80">
+                      WITH CHECK: {policy.with_check_expr}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
           {children.map((child) => (
             <SchemaNode
               key={(() => {
@@ -204,6 +271,8 @@ function SchemaNode({
                     return `indexes:${child.indexes[0]?.name || "empty"}`;
                   case "foreignKeys":
                     return `fks:${child.fks[0]?.name || "empty"}`;
+                  case "policies":
+                    return `policies:${child.policies[0]?.name || "empty"}`;
                 }
               })()}
               node={child}
