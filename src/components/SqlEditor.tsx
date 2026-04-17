@@ -1,4 +1,4 @@
-import Editor from "@monaco-editor/react";
+import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   Database,
   History,
@@ -8,6 +8,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import type { KeyboardEvent } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { QueryResults } from "@/components/QueryResults";
@@ -51,6 +52,27 @@ Try creating a sample table and querying it.
 SELECT now() as server_time;`;
 
 const MAX_HISTORY_PREVIEW = 140;
+const MAX_LOGS = 200;
+
+type MonacoEditor = Parameters<OnMount>[0];
+
+interface SqlDocument {
+  id: string | null;
+  title: string;
+  sql: string;
+  updatedAt: string;
+}
+
+const MONACO_OPTIONS = {
+  minimap: { enabled: false },
+  fontSize: 14,
+  lineNumbers: "on",
+  roundedSelection: false,
+  scrollBeyondLastLine: false,
+  automaticLayout: true,
+  padding: { top: 12 },
+  tabSize: 2,
+} as const;
 
 function previewSql(sql: string): string {
   const normalized = sql.replace(/\s+/g, " ").trim();
@@ -64,6 +86,14 @@ function nowIso() {
 
 function formatDuration(ms: number) {
   return `${Math.max(0, Math.round(ms))}ms`;
+}
+
+function newLogId(): string {
+  const g = globalThis as { crypto?: { randomUUID?: () => string } };
+  return (
+    g.crypto?.randomUUID?.() ??
+    `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
 }
 
 export function SqlEditor({
@@ -83,7 +113,7 @@ export function SqlEditor({
     appendHistory,
   } = useSqlWorkspace(selectedConnection);
 
-  const [document, setDocument] = useState({
+  const [doc, setDoc] = useState<SqlDocument>({
     id: null,
     title: "Untitled",
     sql: DEFAULT_SQL,
@@ -102,28 +132,28 @@ export function SqlEditor({
   const [lastResult, setLastResult] = useState<QueryResult | null>(null);
   const [lastError, setLastError] = useState<string | null>(null);
   const [logs, setLogs] = useState<SqlExecutionLog[]>([]);
-  const [monacoTheme, setMonacoTheme] = useState<"vs" | "vs-dark">("vs");
+
+  const { resolvedTheme } = useTheme();
+  const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "vs";
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const editorRef = useRef<null | {
-    getSelection: () => unknown;
-    getModel: () => null | { getValueInRange: (selection: unknown) => string };
-  }>(null);
+  const editorRef = useRef<MonacoEditor | null>(null);
+  const executionAbort = useRef<AbortController | null>(null);
 
-  const selectedConnectionName = useMemo(() => {
+  const selectedConnectionMeta = useMemo(() => {
     const found = connections.find((conn) => conn.id === selectedConnection);
-    return found?.name ?? "No connection";
+    return {
+      name: found?.name ?? "No connection",
+      label: !found
+        ? ""
+        : found.name?.trim() || found.database?.trim() || "Unnamed connection",
+    };
   }, [connections, selectedConnection]);
 
-  const selectedConnectionLabel = useMemo(() => {
-    const found = connections.find((conn) => conn.id === selectedConnection);
-    if (!found) return "";
-    return found.name?.trim() || found.database?.trim() || "Unnamed connection";
-  }, [connections, selectedConnection]);
-
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-run only when the load request key changes.
   useEffect(() => {
     if (!loadRequest) return;
-    setDocument({
+    setDoc({
       id: null,
       title: loadRequest.title || "Untitled",
       sql: loadRequest.sql,
@@ -135,30 +165,12 @@ export function SqlEditor({
     ) {
       onSelectConnection(loadRequest.connectionId);
     }
-  }, [loadRequest, onSelectConnection, selectedConnection]);
+  }, [loadRequest?.key]);
 
   useEffect(() => {
-    const updateTheme = () => {
-      const root = window.document.documentElement;
-      const isDarkClass = root.classList.contains("dark");
-      const prefersDark = window.matchMedia(
-        "(prefers-color-scheme: dark)",
-      ).matches;
-      setMonacoTheme(isDarkClass || prefersDark ? "vs-dark" : "vs");
-    };
-
-    updateTheme();
-    const observer = new MutationObserver(updateTheme);
-    observer.observe(window.document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    media.addEventListener("change", updateTheme);
-
+    // Abort any in-flight execution on unmount.
     return () => {
-      observer.disconnect();
-      media.removeEventListener("change", updateTheme);
+      executionAbort.current?.abort();
     };
   }, []);
 
@@ -186,29 +198,30 @@ export function SqlEditor({
 
   const appendLog = useCallback(
     (entry: Omit<SqlExecutionLog, "id" | "createdAt">) => {
-      setLogs((current) => [
-        {
-          id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      setLogs((current) => {
+        const next: SqlExecutionLog = {
+          id: newLogId(),
           createdAt: nowIso(),
           ...entry,
-        },
-        ...current,
-      ]);
+        };
+        const merged = [next, ...current];
+        return merged.length > MAX_LOGS ? merged.slice(0, MAX_LOGS) : merged;
+      });
     },
     [],
   );
 
   const setSql = useCallback((sql: string) => {
-    setDocument((current) => ({ ...current, sql, updatedAt: nowIso() }));
+    setDoc((current) => ({ ...current, sql, updatedAt: nowIso() }));
   }, []);
 
   const setTitle = useCallback((title: string) => {
-    setDocument((current) => ({ ...current, title, updatedAt: nowIso() }));
+    setDoc((current) => ({ ...current, title, updatedAt: nowIso() }));
   }, []);
 
   const hydrateFromSaved = useCallback(
     (query: SqlSavedQuery) => {
-      setDocument({
+      setDoc({
         id: query.id,
         title: query.title,
         sql: query.sql,
@@ -223,7 +236,7 @@ export function SqlEditor({
 
   const hydrateFromHistory = useCallback(
     (entry: SqlHistoryEntry) => {
-      setDocument((current) => ({
+      setDoc((current) => ({
         ...current,
         id: null,
         title: "Untitled",
@@ -241,14 +254,14 @@ export function SqlEditor({
     if (!selectedConnection) return;
 
     const persisted = await saveQuery({
-      id: document.id ?? undefined,
-      title: document.title.trim() || "Untitled",
-      sql: document.sql,
+      id: doc.id ?? undefined,
+      title: doc.title.trim() || "Untitled",
+      sql: doc.sql,
       connectionId: selectedConnection,
     });
 
     if (persisted) {
-      setDocument((current) => ({
+      setDoc((current) => ({
         ...current,
         id: persisted.id,
         title: persisted.title,
@@ -259,17 +272,11 @@ export function SqlEditor({
         message: `Saved query: ${persisted.title}`,
       });
     }
-  }, [
-    appendLog,
-    document.id,
-    document.sql,
-    document.title,
-    saveQuery,
-    selectedConnection,
-  ]);
+  }, [appendLog, doc.id, doc.sql, doc.title, saveQuery, selectedConnection]);
 
   const runSql = useCallback(async () => {
-    if (!selectedConnection || !document.sql.trim()) return;
+    if (!selectedConnection || !doc.sql.trim()) return;
+    if (executionAbort.current) return; // already running
 
     const editorInstance = editorRef.current;
     const selection = editorInstance?.getSelection();
@@ -278,8 +285,11 @@ export function SqlEditor({
     const selectedText =
       selection && model ? model.getValueInRange(selection).trim() : "";
 
-    const sqlToRun = selectedText.length > 0 ? selectedText : document.sql;
+    const sqlToRun = selectedText.length > 0 ? selectedText : doc.sql;
     if (!sqlToRun.trim()) return;
+
+    const controller = new AbortController();
+    executionAbort.current = controller;
 
     setIsExecuting(true);
     setLastError(null);
@@ -290,6 +300,7 @@ export function SqlEditor({
 
     try {
       const result = await executeQuery(selectedConnection, sqlToRun);
+      if (controller.signal.aborted) return;
       const durationMs = performance.now() - startedAt;
 
       setLastResult(result);
@@ -312,6 +323,7 @@ export function SqlEditor({
         createdAt: nowIso(),
       });
     } catch (err) {
+      if (controller.signal.aborted) return;
       const durationMs = performance.now() - startedAt;
       const message = err instanceof Error ? err.message : "Unknown error";
 
@@ -335,23 +347,15 @@ export function SqlEditor({
 
       setActiveResultTab("logs");
     } finally {
+      if (executionAbort.current === controller) {
+        executionAbort.current = null;
+      }
       setIsExecuting(false);
     }
-  }, [
-    appendHistory,
-    appendLog,
-    document.sql,
-    executeQuery,
-    selectedConnection,
-  ]);
+  }, [appendHistory, appendLog, doc.sql, executeQuery, selectedConnection]);
 
-  const handleEditorMount = useCallback((mounted: unknown) => {
-    editorRef.current = mounted as {
-      getSelection: () => unknown;
-      getModel: () => null | {
-        getValueInRange: (selection: unknown) => string;
-      };
-    };
+  const handleEditorMount = useCallback<OnMount>((mounted) => {
+    editorRef.current = mounted;
   }, []);
 
   const handleKeyDown = useCallback(
@@ -392,7 +396,7 @@ export function SqlEditor({
               <div>
                 <p className="text-lg font-semibold">SQL Editor</p>
                 <p className="text-xs text-muted-foreground">
-                  {selectedConnectionName}
+                  {selectedConnectionMeta.name}
                 </p>
               </div>
               <Input
@@ -529,7 +533,7 @@ export function SqlEditor({
           <div className="border-b px-3 py-2 flex flex-wrap items-center gap-2">
             <Input
               className="w-[220px]"
-              value={document.title}
+              value={doc.title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Untitled"
             />
@@ -552,7 +556,7 @@ export function SqlEditor({
             >
               <SelectTrigger className="w-[280px]">
                 <SelectValue placeholder="Select a connection">
-                  {selectedConnectionLabel}
+                  {selectedConnectionMeta.label}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -572,9 +576,7 @@ export function SqlEditor({
               </Badge>
               <Button
                 onClick={() => void runSql()}
-                disabled={
-                  !selectedConnection || isExecuting || !document.sql.trim()
-                }
+                disabled={!selectedConnection || isExecuting || !doc.sql.trim()}
                 className="gap-2"
               >
                 {isExecuting ? (
@@ -592,19 +594,11 @@ export function SqlEditor({
               <Editor
                 height="100%"
                 defaultLanguage="sql"
-                value={document.sql}
+                value={doc.sql}
                 onMount={handleEditorMount}
                 onChange={(value) => setSql(value || "")}
                 theme={monacoTheme}
-                options={{
-                  minimap: { enabled: false },
-                  fontSize: 14,
-                  lineNumbers: "on",
-                  roundedSelection: false,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  padding: { top: 12 },
-                }}
+                options={MONACO_OPTIONS}
               />
             </div>
 

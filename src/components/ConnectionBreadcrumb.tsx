@@ -38,7 +38,7 @@ export function ConnectionBreadcrumb({
   return (
     <Breadcrumb
       className={cn(
-        variant === "chip" && "bg-background/80 px-2 py-0.5 rounded-md border",
+        variant === "chip" && "bg-background px-2 py-0.5 rounded-md border",
       )}
     >
       <BreadcrumbList className="gap-1 text-sm">
