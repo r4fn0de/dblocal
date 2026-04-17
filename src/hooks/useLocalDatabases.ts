@@ -4,7 +4,12 @@ import type { LocalDbInfo } from "@/lib/types";
 
 interface CreateLocalDbOptions {
   name: string;
+  databaseName?: string;
+  username?: string;
   postgresVersion?: string;
+  password?: string;
+  port?: number;
+  autoStart?: boolean;
 }
 
 export interface LocalDbStorageInfo {
@@ -24,6 +29,7 @@ interface UseLocalDatabasesReturn {
   start: (id: string) => Promise<LocalDbInfo>;
   pause: (id: string) => Promise<LocalDbInfo>;
   getStatus: (id: string) => Promise<LocalDbInfo>;
+  rotatePassword: (id: string, username: string, password: string) => Promise<LocalDbInfo>;
 }
 
 function upsertDb(list: LocalDbInfo[], db: LocalDbInfo): LocalDbInfo[] {
@@ -70,7 +76,12 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
       const db = await invoke<LocalDbInfo>("create_local_db", {
         id,
         name: input.name,
+        databaseName: input.databaseName,
+        username: input.username,
         version: input.postgresVersion,
+        password: input.password,
+        port: input.port,
+        autoStart: input.autoStart,
       });
       setDatabases((current) => upsertDb(current, db));
       await refresh();
@@ -134,6 +145,20 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
     return db;
   }, []);
 
+  const rotatePassword = useCallback(
+    async (id: string, username: string, password: string): Promise<LocalDbInfo> => {
+      const db = await invoke<LocalDbInfo>("set_local_db_password", {
+        id,
+        username,
+        password,
+      });
+      setDatabases((current) => upsertDb(current, db));
+      await refresh();
+      return db;
+    },
+    [refresh],
+  );
+
   return {
     databases,
     storage,
@@ -146,5 +171,6 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
     start,
     pause,
     getStatus,
+    rotatePassword,
   };
 }

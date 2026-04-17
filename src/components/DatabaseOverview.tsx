@@ -1,5 +1,8 @@
 import {
   ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
   Lock,
   Pause,
   Play,
@@ -7,6 +10,7 @@ import {
   Table2,
   Terminal,
 } from "lucide-react";
+import { useMemo, useState } from "react";
 import type {
   Connection,
   DatabaseInfo,
@@ -30,6 +34,9 @@ interface DatabaseOverviewProps {
   onViewTables: () => void;
   onStartLocalDb: () => Promise<void>;
   onPauseLocalDb: () => Promise<void>;
+  connectionString?: string;
+  copyConnectionStringFeedback: null | "copied" | "failed";
+  onCopyConnectionString: () => Promise<void> | void;
 }
 
 export function DatabaseOverview({
@@ -45,7 +52,11 @@ export function DatabaseOverview({
   onViewTables,
   onStartLocalDb,
   onPauseLocalDb,
+  connectionString,
+  copyConnectionStringFeedback,
+  onCopyConnectionString,
 }: DatabaseOverviewProps) {
+  const [showConnectionString, setShowConnectionString] = useState(false);
   const totalSchemas = schemaSummary?.schemas.length ?? 0;
   const totalTables = schemaSummary?.tables.length ?? 0;
   const tablesWithRls =
@@ -72,6 +83,10 @@ export function DatabaseOverview({
     localDbStatus?.external_host && localDbStatus?.external_port
       ? `${localDbStatus.external_host}:${localDbStatus.external_port}`
       : null;
+  const maskedConnectionString = useMemo(() => {
+    if (!connectionString) return null;
+    return connectionString.replace(/(\/\/[^:/?#]+:)([^@]*)(@)/, "$1****$3");
+  }, [connectionString]);
 
   return (
     <div className="h-full overflow-auto">
@@ -151,25 +166,67 @@ export function DatabaseOverview({
         </div>
 
         {isLocal && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-            <span>
-              <span className="text-muted-foreground">status</span>{" "}
-              <span className={isRunning ? "text-emerald-500" : "text-amber-500"}>
-                {isLoadingLocalDbStatus ? "Loading..." : isRunning ? "Running" : "Paused"}
-              </span>
-            </span>
-            <span>
-              <span className="text-muted-foreground">externo</span>{" "}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
               <span>
-                {isLoadingLocalDbStatus
-                  ? "Loading..."
-                  : localDbStatus?.externally_connectable
-                    ? "Conectável"
-                    : "Indisponível"}
+                <span className="text-muted-foreground">status</span>{" "}
+                <span className={isRunning ? "text-emerald-500" : "text-amber-500"}>
+                  {isLoadingLocalDbStatus ? "Loading..." : isRunning ? "Running" : "Paused"}
+                </span>
               </span>
-            </span>
-            {externalEndpoint && (
-              <span className="font-mono text-muted-foreground">{externalEndpoint}</span>
+              <span>
+                <span className="text-muted-foreground">externo</span>{" "}
+                <span>
+                  {isLoadingLocalDbStatus
+                    ? "Loading..."
+                    : localDbStatus?.externally_connectable
+                      ? "Conectável"
+                      : "Indisponível"}
+                </span>
+              </span>
+              {externalEndpoint && (
+                <span className="font-mono text-muted-foreground">{externalEndpoint}</span>
+              )}
+            </div>
+
+            {connectionString && (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">Connection string</p>
+                <div className="flex items-center gap-2">
+                  <p className="flex-1 min-w-0 truncate rounded-md border bg-muted/30 px-2 py-1 font-mono text-xs">
+                    {showConnectionString
+                      ? connectionString
+                      : (maskedConnectionString ?? connectionString)}
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2"
+                    onClick={() => setShowConnectionString((value) => !value)}
+                  >
+                    {showConnectionString ? (
+                      <EyeOff className="h-3 w-3" />
+                    ) : (
+                      <Eye className="h-3 w-3" />
+                    )}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 px-2"
+                    onClick={onCopyConnectionString}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                </div>
+                {copyConnectionStringFeedback && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {copyConnectionStringFeedback === "copied"
+                      ? "Connection string copied."
+                      : "Failed to copy connection string."}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}

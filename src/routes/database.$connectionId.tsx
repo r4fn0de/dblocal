@@ -54,12 +54,10 @@ interface SidebarTable extends SchemaTableSummary {
   nameLower: string;
 }
 
-function maskConnectionString(connection: Connection): string {
-  if (connection.url) {
-    return connection.url.replace(/(\/\/[^:/?#]+:)([^@]*)(@)/, "$1****$3");
-  }
-
-  return `postgres://${connection.username}:****@${connection.host}:${connection.port}/${connection.database}?sslmode=${connection.ssl_mode}`;
+function buildConnectionString(connection: Connection): string {
+  if (connection.connection_string) return connection.connection_string;
+  if (connection.url) return connection.url;
+  return `postgres://${connection.username}:${connection.password}@${connection.host}:${connection.port}/${connection.database}?sslmode=${connection.ssl_mode}`;
 }
 
 /** Debounce simples para evitar refiltrar a lista a cada keystroke. */
@@ -93,7 +91,11 @@ function DatabaseConnectionPageContent() {
   } = useConnections();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { start: startLocalDb, pause: pauseLocalDb, getStatus: getLocalDbStatus } =
+  const {
+    start: startLocalDb,
+    pause: pauseLocalDb,
+    getStatus: getLocalDbStatus,
+  } =
     useLocalDatabases();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
@@ -119,6 +121,9 @@ function DatabaseConnectionPageContent() {
     connectionId: null | string;
   }>(null);
   const [isTogglingLocalDbStatus, setIsTogglingLocalDbStatus] = useState(false);
+  const [copyConnectionStringFeedback, setCopyConnectionStringFeedback] = useState<
+    null | "copied" | "failed"
+  >(null);
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
@@ -362,15 +367,25 @@ function DatabaseConnectionPageContent() {
   const handleCopyConnection = async () => {
     if (!selectedConnection) return;
 
-    const maskedConnection = maskConnectionString(selectedConnection);
     try {
-      await navigator.clipboard.writeText(maskedConnection);
+      await navigator.clipboard.writeText(buildConnectionString(selectedConnection));
       setCopyFeedback("copied");
     } catch {
       setCopyFeedback("failed");
     }
 
     setTimeout(() => setCopyFeedback(null), 1500);
+  };
+
+  const handleCopyConnectionString = async () => {
+    if (!selectedConnection) return;
+    try {
+      await navigator.clipboard.writeText(buildConnectionString(selectedConnection));
+      setCopyConnectionStringFeedback("copied");
+    } catch {
+      setCopyConnectionStringFeedback("failed");
+    }
+    setTimeout(() => setCopyConnectionStringFeedback(null), 1500);
   };
 
   const handleLoadSaved = (entry: SqlSavedQuery) => {
@@ -735,6 +750,9 @@ function DatabaseConnectionPageContent() {
               onViewTables={handleViewTables}
               onStartLocalDb={handleStartLocalDb}
               onPauseLocalDb={handlePauseLocalDb}
+              connectionString={buildConnectionString(selectedConnection)}
+              copyConnectionStringFeedback={copyConnectionStringFeedback}
+              onCopyConnectionString={handleCopyConnectionString}
             />
           ) : isTablesSection && tableForEditor && selectedConnection ? (
             <TableDataEditor

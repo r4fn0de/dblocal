@@ -689,6 +689,7 @@ pub struct ConnectionInput {
   pub postgres_version: Option<String>,
   pub tag: Option<String>,
   pub color: Option<String>,
+  pub local_auto_start: Option<bool>,
 }
 
 impl From<ConnectionInput> for Connection {
@@ -708,6 +709,7 @@ impl From<ConnectionInput> for Connection {
       postgres_version: input.postgres_version,
       tag: input.tag,
       color: input.color,
+      local_auto_start: input.local_auto_start,
     }
   }
 }
@@ -727,6 +729,7 @@ fn process_connection(connection: Connection) -> Result<Connection, AppError> {
       postgres_version: connection.postgres_version,
       tag: connection.tag,
       color: connection.color,
+      local_auto_start: connection.local_auto_start,
       ..parsed
     })
   } else {
@@ -1778,6 +1781,7 @@ mod tests {
       postgres_version: None,
       tag: None,
       color: None,
+      local_auto_start: None,
     };
 
     let connection: crate::models::connection::Connection = input.into();
@@ -1801,6 +1805,7 @@ mod tests {
       postgres_version: Some("16".to_string()),
       tag: Some("dev".to_string()),
       color: Some("#22c55e".to_string()),
+      local_auto_start: Some(false),
     };
 
     let processed = process_connection(input.into());
@@ -1816,6 +1821,7 @@ mod tests {
     assert_eq!(conn.postgres_version.as_deref(), Some("16"));
     assert_eq!(conn.tag.as_deref(), Some("dev"));
     assert_eq!(conn.color.as_deref(), Some("#22c55e"));
+    assert_eq!(conn.local_auto_start, Some(false));
   }
 
   #[test]
@@ -1835,6 +1841,7 @@ mod tests {
       postgres_version: None,
       tag: None,
       color: None,
+      local_auto_start: None,
     };
 
     let processed = process_connection(input.into());

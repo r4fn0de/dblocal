@@ -25,6 +25,8 @@ export interface Connection {
   tag?: string;
   /** Optional color (hex) to identify the connection */
   color?: string;
+  /** Local DB creation preference to start automatically */
+  local_auto_start?: boolean;
 }
 
 export type ConnectionInput = Omit<Connection, "id"> & {
@@ -34,6 +36,8 @@ export type ConnectionInput = Omit<Connection, "id"> & {
 export interface LocalDbInfo {
   id: string;
   name: string;
+  database_name: string;
+  username: string;
   running: boolean;
   port: number | null;
   connection_string: string;
@@ -41,6 +45,7 @@ export interface LocalDbInfo {
   externally_connectable: boolean;
   external_host: string;
   external_port: number | null;
+  auto_start: boolean;
 }
 
 // Tipos para resultado de query SQL

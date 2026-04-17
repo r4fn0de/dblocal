@@ -12,7 +12,7 @@ use commands::connection::{
 };
 use commands::local_db::{
   create_local_db, delete_local_db, get_local_db_status, list_local_dbs, start_local_db,
-  rename_local_db, stop_local_db, LocalDbState,
+  rename_local_db, set_local_db_password, stop_local_db, LocalDbState,
 };
 use commands::local_query::execute_local_query;
 use pg_server::PgInstanceManager;
@@ -80,6 +80,7 @@ pub fn run() -> Result<(), tauri::Error> {
       rename_local_db,
       list_local_dbs,
       get_local_db_status,
+      set_local_db_password,
       execute_local_query
     ])
     .run(tauri::generate_context!())

@@ -12,12 +12,26 @@ pub struct LocalDbState {
 pub async fn create_local_db(
     id: String,
     name: String,
+    database_name: Option<String>,
+    username: Option<String>,
     version: Option<String>,
+    password: Option<String>,
+    port: Option<u16>,
+    auto_start: Option<bool>,
     state: State<'_, LocalDbState>,
 ) -> Result<LocalDbInfo, AppError> {
     let info = state
         .manager
-        .create(&id, &name, version.as_deref())
+        .create(
+            &id,
+            &name,
+            database_name.as_deref(),
+            username.as_deref(),
+            version.as_deref(),
+            password.as_deref(),
+            port,
+            auto_start,
+        )
         .await
         .map_err(AppError::anyhow)?;
     Ok(info)
@@ -78,5 +92,20 @@ pub async fn get_local_db_status(
     state: State<'_, LocalDbState>,
 ) -> Result<LocalDbInfo, AppError> {
     let info = state.manager.status(&id).await.map_err(AppError::anyhow)?;
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn set_local_db_password(
+    id: String,
+    username: String,
+    password: String,
+    state: State<'_, LocalDbState>,
+) -> Result<LocalDbInfo, AppError> {
+    let info = state
+        .manager
+        .set_password(&id, &username, &password)
+        .await
+        .map_err(AppError::anyhow)?;
     Ok(info)
 }

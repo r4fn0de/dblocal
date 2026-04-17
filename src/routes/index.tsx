@@ -90,13 +90,19 @@ export function Home() {
     try {
       const db = await createLocalDb({
         name: input.name,
+        databaseName: input.databaseName,
+        username: input.username,
         postgresVersion: input.postgresVersion,
+        password: input.password,
+        port: input.port,
+        autoStart: input.autoStart,
       });
       createdDbId = db.id;
       const parsed = new URL(db.connection_string);
-      const database = parsed.pathname.replace(/^\//, "") || input.name;
+      const database =
+        parsed.pathname.replace(/^\//, "") || db.database_name || input.databaseName || input.name;
       const port = Number(parsed.port || "5432");
-      const username = decodeURIComponent(parsed.username || "postgres");
+      const username = decodeURIComponent(parsed.username || db.username || input.username || "postgres");
       const password = decodeURIComponent(parsed.password || "");
 
       const localConnection: ConnectionInput = {
@@ -114,6 +120,7 @@ export function Home() {
         postgres_version: db.postgres_version ?? input.postgresVersion,
         tag: input.tag,
         color: input.color,
+        local_auto_start: db.auto_start,
       };
 
       await saveConnection(localConnection);

@@ -34,6 +34,8 @@ pub struct Connection {
   pub tag: Option<String>,
   /// Cor opcional em hexadecimal (#RRGGBB).
   pub color: Option<String>,
+  /// Preferência de start automático para DBs locais.
+  pub local_auto_start: Option<bool>,
 }
 
 /// Erro ao fazer parse de URL PostgreSQL.
@@ -98,6 +100,7 @@ impl Connection {
       postgres_version: None,
       tag: None,
       color: None,
+      local_auto_start: None,
     }
   }
 
@@ -153,6 +156,7 @@ impl Connection {
       postgres_version: None,
       tag: None,
       color: None,
+      local_auto_start: None,
     })
   }
 

@@ -51,6 +51,7 @@ const DEFAULT_CONNECTION: ConnectionInput = {
   postgres_version: undefined,
   tag: undefined,
   color: undefined,
+  local_auto_start: undefined,
 };
 
 type InputMode = "fields" | "url";
@@ -110,6 +111,7 @@ export function ConnectionForm({
         postgres_version: connection.postgres_version,
         tag: connection.tag,
         color: connection.color,
+        local_auto_start: connection.local_auto_start,
       });
       if (connection.url) {
         setInputMode("url");
