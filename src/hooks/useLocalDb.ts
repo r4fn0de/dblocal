@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import type { PGlite } from "@electric-sql/pglite";
-import type { QueryResult, ColumnMeta } from "@/lib/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getDb } from "@/lib/local-db/manager";
+import { touchDatabase } from "@/lib/local-db/registry";
+import { LEGACY_DB_ID } from "@/lib/local-db/types";
+import type { ColumnMeta, QueryResult } from "@/lib/types";
 
 interface UseLocalDbReturn {
   db: PGlite | null;
@@ -10,9 +13,7 @@ interface UseLocalDbReturn {
   execute: (sql: string) => Promise<QueryResult>;
 }
 
-const DB_NAME = "dblocal";
-
-export function useLocalDb(): UseLocalDbReturn {
+export function useLocalDb(dbId: string = LEGACY_DB_ID): UseLocalDbReturn {
   const dbRef = useRef<PGlite | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -20,76 +21,57 @@ export function useLocalDb(): UseLocalDbReturn {
 
   useEffect(() => {
     let mounted = true;
+    setIsLoading(true);
+    setError(null);
+    setIsReady(false);
+    dbRef.current = null;
 
-    const initDb = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-
-        // Import dinâmico do PGlite para carregar WASM corretamente
-        const { PGlite } = await import("@electric-sql/pglite");
-        const db = new PGlite(`idb://${DB_NAME}`);
-        await db.waitReady;
-
-        if (!mounted) {
-          db.close().catch(() => {});
-          return;
-        }
-
+    getDb(dbId)
+      .then((db) => {
+        if (!mounted) return;
         dbRef.current = db;
         setIsReady(true);
-      } catch (err) {
+        touchDatabase(dbId);
+      })
+      .catch((err: unknown) => {
+        if (!mounted) return;
         setError(
           err instanceof Error ? err.message : "Failed to initialize PGlite",
         );
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    initDb().catch(() => {});
+      })
+      .finally(() => {
+        if (mounted) setIsLoading(false);
+      });
 
     return () => {
       mounted = false;
-      if (dbRef.current) {
-        dbRef.current.close();
-        dbRef.current = null;
-      }
     };
-  }, []);
+  }, [dbId]);
 
   const execute = useCallback(
     async (sql: string): Promise<QueryResult> => {
-      if (!dbRef.current || !isReady) {
+      const db = dbRef.current;
+      if (!db || !isReady) {
         throw new Error("Database not initialized");
       }
 
       try {
-        const result = await dbRef.current.query(sql);
-
-        // Converte resultado PGlite para QueryResult
+        const result = await db.query(sql);
         const columns: ColumnMeta[] = result.fields.map((field) => ({
           name: field.name,
           type_name: String(field.dataTypeID),
         }));
-
         const rows = result.rows.map((row) =>
           result.fields.map((field) => {
             const typedRow = row as Record<string, unknown>;
             const value = typedRow[field.name];
-            // Converte valores especiais
-            if (value === null) return null;
+            if (value === null || value === undefined) return null;
             if (value instanceof Date) return value.toISOString();
             if (typeof value === "bigint") return Number(value);
             return value;
           }),
         );
-
-        return {
-          columns,
-          rows,
-          row_count: rows.length,
-        };
+        return { columns, rows, row_count: rows.length };
       } catch (err) {
         throw new Error(err instanceof Error ? err.message : "Query failed");
       }

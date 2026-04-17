@@ -85,6 +85,7 @@ interface TableDataEditorProps {
     pageSize: number;
   }) => Promise<FkLookupResponse>;
   onOpenRelatedTable?: (schema: string, table: string) => void;
+  isSwitchingTable?: boolean;
 }
 
 type RowRecord = Record<string, unknown>;
@@ -206,11 +207,14 @@ export function TableDataEditor({
   tableTruncate,
   tableFkLookup,
   onOpenRelatedTable,
+  isSwitchingTable = false,
 }: TableDataEditorProps) {
   const tableRef = useMemo<TableRef>(
     () => ({ connectionId, schema: table.schema, table: table.name }),
     [connectionId, table.name, table.schema],
   );
+
+  const tableKey = `${connectionId}::${table.schema}.${table.name}`;
 
   const queryClient = useQueryClient();
 
@@ -218,17 +222,56 @@ export function TableDataEditor({
   const [isTruncating, setIsTruncating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
-  const [sort, setSort] = useState<TableSort[]>([]);
-  const [filterColumn, setFilterColumn] = useState<string>(
-    table.columns[0]?.name ?? "",
+  const defaultVisibleColumns = useMemo(
+    () => table.columns.map((column) => column.name),
+    [table.columns],
   );
-  const [filterValue, setFilterValue] = useState("");
+  const defaultFilterColumn = table.columns[0]?.name ?? "";
+
+  type TableViewState = {
+    page: number;
+    pageSize: number;
+    sort: TableSort[];
+    filterColumn: string;
+    filterValue: string;
+    visibleColumns: string[];
+    columnWidths: Record<string, number>;
+  };
+
+  const viewStateByTableRef = useRef<Map<string, TableViewState>>(new Map());
+  const previousTableKeyRef = useRef<string>(tableKey);
+
+  const getInitialViewState = (): TableViewState => {
+    const saved = viewStateByTableRef.current.get(tableKey);
+    if (saved) return saved;
+    return {
+      page: 0,
+      pageSize: 50,
+      sort: [],
+      filterColumn: defaultFilterColumn,
+      filterValue: "",
+      visibleColumns: defaultVisibleColumns,
+      columnWidths: {},
+    };
+  };
+
+  const [page, setPage] = useState<number>(() => getInitialViewState().page);
+  const [pageSize, setPageSize] = useState<number>(
+    () => getInitialViewState().pageSize,
+  );
+  const [sort, setSort] = useState<TableSort[]>(
+    () => getInitialViewState().sort,
+  );
+  const [filterColumn, setFilterColumn] = useState<string>(
+    () => getInitialViewState().filterColumn,
+  );
+  const [filterValue, setFilterValue] = useState<string>(
+    () => getInitialViewState().filterValue,
+  );
   const [showFilters, setShowFilters] = useState(false);
 
   const [visibleColumns, setVisibleColumns] = useState<string[]>(
-    table.columns.map((column) => column.name),
+    () => getInitialViewState().visibleColumns,
   );
 
   const [draftInserts, setDraftInserts] = useState<RowRecord[]>([]);
@@ -276,20 +319,59 @@ export function TableDataEditor({
     column: string;
   } | null>(null);
 
-  useEffect(() => {
-    setVisibleColumns(table.columns.map((column) => column.name));
-    setFilterColumn(table.columns[0]?.name ?? "");
-    setFilterValue("");
-    setSort([]);
-    setPage(0);
+  const liveViewStateRef = useRef({
+    page,
+    pageSize,
+    sort,
+    filterColumn,
+    filterValue,
+    visibleColumns,
+    columnWidths,
+  });
+  liveViewStateRef.current = {
+    page,
+    pageSize,
+    sort,
+    filterColumn,
+    filterValue,
+    visibleColumns,
+    columnWidths,
+  };
+
+  if (previousTableKeyRef.current !== tableKey) {
+    viewStateByTableRef.current.set(
+      previousTableKeyRef.current,
+      liveViewStateRef.current,
+    );
+
+    const saved = viewStateByTableRef.current.get(tableKey);
+    if (saved) {
+      setPage(saved.page);
+      setPageSize(saved.pageSize);
+      setSort(saved.sort);
+      setFilterColumn(saved.filterColumn);
+      setFilterValue(saved.filterValue);
+      setVisibleColumns(saved.visibleColumns);
+      setColumnWidths(saved.columnWidths);
+    } else {
+      setPage(0);
+      setPageSize(50);
+      setSort([]);
+      setFilterColumn(defaultFilterColumn);
+      setFilterValue("");
+      setVisibleColumns(defaultVisibleColumns);
+      setColumnWidths({});
+    }
+
     setDraftInserts([]);
     setDraftUpdates({});
     setDraftDeletes({});
     setError(null);
     setSelectedRowKeys(new Set());
     setFocusedCell(null);
-    setColumnWidths({});
-  }, [table.columns, table.name, table.schema]);
+
+    previousTableKeyRef.current = tableKey;
+  }
 
   const deferredFilterValue = useDeferredValue(filterValue);
 
@@ -328,6 +410,8 @@ export function TableDataEditor({
         filters: serverFilters,
       }),
     placeholderData: keepPreviousData,
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
   });
 
   useEffect(() => {
@@ -1073,10 +1157,10 @@ export function TableDataEditor({
           <Badge variant="outline">+{dirtyCounts.inserts}</Badge>
           <Badge variant="outline">~{dirtyCounts.updates}</Badge>
           <Badge variant="outline">-{dirtyCounts.deletes}</Badge>
-          {isLoading && rowsResponse && (
+          {(isLoading || isSwitchingTable) && rowsResponse && (
             <Badge variant="secondary" className="gap-1">
               <Loader2 className="h-3 w-3 animate-spin" />
-              Updating...
+              {isSwitchingTable ? "Loading..." : "Updating..."}
             </Badge>
           )}
           <Button

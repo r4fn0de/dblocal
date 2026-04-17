@@ -260,7 +260,6 @@ function DatabaseConnectionPageContent() {
     gcTime: 30 * 60_000,
   });
 
-  // Monta o SchemaTable esperado por TableDataEditor a partir dos detalhes.
   const selectedTable = useMemo<SchemaTable | null>(() => {
     if (!selectedTableDetails) return null;
     return {
@@ -273,6 +272,12 @@ function DatabaseConnectionPageContent() {
       rls_policies: selectedTableDetails.rls_policies,
     };
   }, [selectedTableDetails]);
+
+  const lastRenderedTableRef = useRef<SchemaTable | null>(null);
+  if (selectedTable) {
+    lastRenderedTableRef.current = selectedTable;
+  }
+  const tableForEditor = selectedTable ?? lastRenderedTableRef.current;
 
   const prefetchTable = useCallback(
     (schema: string, tableName: string) => {
@@ -641,14 +646,20 @@ function DatabaseConnectionPageContent() {
         )}
 
         <main className="flex-1 min-w-0 bg-background border rounded-r-lg overflow-hidden">
-          {isTablesSection && selectedTable && selectedConnection ? (
+          {isTablesSection && tableForEditor && selectedConnection ? (
             <TableDataEditor
               connectionId={selectedConnection.id}
-              table={selectedTable}
+              table={tableForEditor}
               tableListRows={tableListRows}
               tableSaveChanges={tableSaveChanges}
               tableTruncate={tableTruncate}
               tableFkLookup={tableFkLookup}
+              isSwitchingTable={
+                isLoadingTableDetails &&
+                selectedTableRef !== null &&
+                (selectedTableRef.schema !== tableForEditor.schema ||
+                  selectedTableRef.name !== tableForEditor.name)
+              }
               onOpenRelatedTable={(schemaName, tableName) =>
                 setSelectedTableKey(`${schemaName}.${tableName}`)
               }

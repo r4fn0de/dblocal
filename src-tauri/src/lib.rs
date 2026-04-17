@@ -25,6 +25,7 @@ pub fn run() -> Result<(), tauri::Error> {
     .plugin(tauri_plugin_fs::init())
     .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_os::init())
     .setup(|app| {
       let window = app.get_webview_window("main").unwrap();
 
