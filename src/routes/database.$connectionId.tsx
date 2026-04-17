@@ -547,7 +547,7 @@ function DatabaseConnectionPageContent() {
             {/* Lista virtualizada — renderiza apenas as linhas visíveis. */}
             <div
               ref={listScrollRef}
-              className="flex-1 overflow-auto -mx-1 px-1"
+              className="flex-1 overflow-auto overscroll-y-contain -mx-1 px-1"
             >
               <div
                 style={{

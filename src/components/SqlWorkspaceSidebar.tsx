@@ -61,7 +61,10 @@ export function SqlWorkspaceSidebar({
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="saved" className="min-h-0 overflow-auto mt-3">
+        <TabsContent
+          value="saved"
+          className="min-h-0 overflow-auto overscroll-y-contain mt-3"
+        >
           <div className="space-y-1">
             {sortedSaved.map((entry) => (
               <button
@@ -86,7 +89,10 @@ export function SqlWorkspaceSidebar({
           </div>
         </TabsContent>
 
-        <TabsContent value="history" className="min-h-0 overflow-auto mt-3">
+        <TabsContent
+          value="history"
+          className="min-h-0 overflow-auto overscroll-y-contain mt-3"
+        >
           <div className="space-y-1">
             {sortedHistory.map((entry) => (
               <button
