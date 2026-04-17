@@ -34,6 +34,10 @@ pub struct QueryResult {
 pub struct SchemaColumn {
   pub name: String,
   pub data_type: String,
+  /// `udt_name` de `information_schema.columns` — útil para distinguir
+  /// arrays (`_int4`, `_text`, …), enums (`my_enum`) e outros tipos
+  /// que aparecem como `ARRAY`/`USER-DEFINED` em `data_type`.
+  pub udt_name: Option<String>,
   pub is_nullable: bool,
   pub column_default: Option<String>,
 }
@@ -232,6 +236,9 @@ pub struct FkLookupResponse {
 struct TableContext {
   columns: Vec<(String, String)>,
   column_type_map: HashMap<String, String>,
+  /// Mapeia nome da coluna -> `udt_name` (ex.: `_int4` para `int[]`, `my_enum` para enums).
+  /// Usado por `typed_value_literal` para detectar arrays e emitir literal PG correto.
+  column_udt_map: HashMap<String, String>,
   primary_key: Vec<String>,
   foreign_keys: Vec<SchemaForeignKey>,
 }
@@ -292,12 +299,75 @@ fn value_to_text(value: &serde_json::Value) -> String {
   }
 }
 
-fn typed_value_literal(value: &serde_json::Value, type_name: &str) -> String {
+/// Formata um escalar JSON como elemento de literal array PG, com aspas
+/// e escapes adequados para o tipo do elemento.
+///
+/// - `NULL` vira literalmente `NULL` (sem aspas).
+/// - Números e bools saem sem aspas.
+/// - Strings são quotadas com `"..."` e escapam `"` e `\`.
+fn pg_array_element(value: &serde_json::Value) -> String {
+  match value {
+    serde_json::Value::Null => "NULL".to_string(),
+    serde_json::Value::Bool(b) => (if *b { "t" } else { "f" }).to_string(),
+    serde_json::Value::Number(n) => n.to_string(),
+    serde_json::Value::String(s) => {
+      let escaped = s.replace('\\', "\\\\").replace('"', "\\\"");
+      format!("\"{escaped}\"")
+    }
+    // Arrays aninhados + objetos caem como JSON serializado entre aspas.
+    other => {
+      let serialized = other.to_string();
+      let escaped = serialized.replace('\\', "\\\\").replace('"', "\\\"");
+      format!("\"{escaped}\"")
+    }
+  }
+}
+
+/// Deriva o tipo do elemento a partir de um `udt_name` de array.
+/// Ex.: `_int4` → `int4`, `_text` → `text`. Retorna `None` se não parecer array.
+fn array_element_type(udt_name: Option<&str>) -> Option<&str> {
+  let udt = udt_name?;
+  udt.strip_prefix('_')
+}
+
+fn typed_value_literal(
+  value: &serde_json::Value,
+  type_name: &str,
+  udt_name: Option<&str>,
+) -> String {
   if value.is_null() {
     return "NULL".to_string();
   }
 
   let normalized = type_name.to_ascii_lowercase();
+
+  // -------------------------------------------------------------------------
+  // Arrays PG (`int[]`, `text[]`, etc.). Detectados por `data_type = ARRAY`
+  // OU `udt_name` com prefixo `_`.
+  // -------------------------------------------------------------------------
+  if normalized == "array" || udt_name.map(|u| u.starts_with('_')).unwrap_or(false) {
+    let elem_type = array_element_type(udt_name).unwrap_or("text");
+    match value {
+      // Array JSON vindo do frontend (forma preferida) -> literal PG.
+      serde_json::Value::Array(items) => {
+        let parts: Vec<String> = items.iter().map(pg_array_element).collect();
+        let body = parts.join(",");
+        let escaped = body.replace('\'', "''");
+        return format!("'{{{escaped}}}'::{elem_type}[]");
+      }
+      // String literal já no formato PG `{1,2,3}` -> apenas casta para o tipo.
+      serde_json::Value::String(s) => {
+        let escaped = s.replace('\'', "''");
+        return format!("'{escaped}'::{elem_type}[]");
+      }
+      _ => {
+        // Fallback improvável: serializa como JSON e converte via cast.
+        let escaped = value.to_string().replace('\'', "''");
+        return format!("'{escaped}'::{elem_type}[]");
+      }
+    }
+  }
+
   if normalized.contains("json") {
     return match value {
       serde_json::Value::String(v) => {
@@ -381,7 +451,7 @@ async fn load_table_context(
   table: &str,
 ) -> Result<TableContext, AppError> {
   let column_rows = sqlx::query(
-    "SELECT column_name, data_type
+    "SELECT column_name, data_type, udt_name
      FROM information_schema.columns
      WHERE table_schema = $1 AND table_name = $2
      ORDER BY ordinal_position",
@@ -399,9 +469,13 @@ async fn load_table_context(
 
   let mut columns = Vec::new();
   let mut column_type_map = HashMap::new();
+  let mut column_udt_map: HashMap<String, String> = HashMap::new();
   for row in column_rows {
     let name: String = row.try_get("column_name")?;
     let data_type: String = row.try_get("data_type")?;
+    if let Ok(udt) = row.try_get::<String, _>("udt_name") {
+      column_udt_map.insert(name.clone(), udt);
+    }
     column_type_map.insert(name.clone(), data_type.clone());
     columns.push((name, data_type));
   }
@@ -467,6 +541,7 @@ async fn load_table_context(
   Ok(TableContext {
     columns,
     column_type_map,
+    column_udt_map,
     primary_key,
     foreign_keys,
   })
@@ -785,7 +860,7 @@ pub async fn get_schema_command(
 
   // Colunas de TODAS as tabelas em uma única query
   let columns_fut = sqlx::query(
-    "SELECT table_schema, table_name, column_name, data_type,
+    "SELECT table_schema, table_name, column_name, data_type, udt_name,
             is_nullable, column_default, ordinal_position
      FROM information_schema.columns
      WHERE table_schema NOT IN ('pg_catalog','information_schema','pg_toast')
@@ -888,6 +963,7 @@ pub async fn get_schema_command(
     let col = SchemaColumn {
       name: row.try_get("column_name")?,
       data_type: row.try_get("data_type")?,
+      udt_name: row.try_get("udt_name").ok(),
       is_nullable: row.try_get::<String, _>("is_nullable")? == "YES",
       column_default: row.try_get("column_default").ok(),
     };
@@ -1038,7 +1114,7 @@ pub async fn get_table_details_command(
   .fetch_optional(&pool);
 
   let columns_fut = sqlx::query(
-    "SELECT column_name, data_type, is_nullable, column_default
+    "SELECT column_name, data_type, udt_name, is_nullable, column_default
      FROM information_schema.columns
      WHERE table_schema = $1 AND table_name = $2
      ORDER BY ordinal_position",
@@ -1130,6 +1206,7 @@ pub async fn get_table_details_command(
     columns.push(SchemaColumn {
       name: row.try_get("column_name")?,
       data_type: row.try_get("data_type")?,
+      udt_name: row.try_get("udt_name").ok(),
       is_nullable: row.try_get::<String, _>("is_nullable")? == "YES",
       column_default: row.try_get("column_default").ok(),
     });
@@ -1398,9 +1475,11 @@ pub async fn table_save_changes(
             .get(*column)
             .cloned()
             .unwrap_or_else(|| "text".to_string());
+          let udt_name = context.column_udt_map.get(*column).map(String::as_str);
           typed_value_literal(
             insert.get(*column).unwrap_or(&serde_json::Value::Null),
             &type_name,
+            udt_name,
           )
         })
         .collect::<Vec<_>>()
@@ -1442,10 +1521,11 @@ pub async fn table_save_changes(
           .get(column)
           .cloned()
           .unwrap_or_else(|| "text".to_string());
+        let udt_name = context.column_udt_map.get(column).map(String::as_str);
         format!(
           "{} = {}",
           quote_identifier(column),
-          typed_value_literal(value, &type_name)
+          typed_value_literal(value, &type_name, udt_name)
         )
       })
       .collect::<Vec<_>>()

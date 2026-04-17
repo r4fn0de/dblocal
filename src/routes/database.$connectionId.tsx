@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronLeft,
@@ -12,7 +12,7 @@ import {
   Table2,
   Terminal,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
@@ -88,6 +88,7 @@ function DatabaseConnectionPageContent() {
     tableFkLookup,
   } = useConnections();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -134,6 +135,8 @@ function DatabaseConnectionPageContent() {
       return getSchemaSummary(selectedConnection.id);
     },
     enabled: Boolean(selectedConnection && isTablesSection),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
   });
 
   const schemaError = schemaQueryError
@@ -253,6 +256,8 @@ function DatabaseConnectionPageContent() {
       );
     },
     enabled: Boolean(selectedConnection && selectedTableRef && isTablesSection),
+    staleTime: 5 * 60_000,
+    gcTime: 30 * 60_000,
   });
 
   // Monta o SchemaTable esperado por TableDataEditor a partir dos detalhes.
@@ -268,6 +273,30 @@ function DatabaseConnectionPageContent() {
       rls_policies: selectedTableDetails.rls_policies,
     };
   }, [selectedTableDetails]);
+
+  const prefetchTable = useCallback(
+    (schema: string, tableName: string) => {
+      if (!selectedConnection) return;
+      const connId = selectedConnection.id;
+      queryClient.prefetchQuery({
+        queryKey: ["table-details", connId, schema, tableName],
+        queryFn: () => getTableDetails(connId, schema, tableName),
+        staleTime: 5 * 60_000,
+      });
+      queryClient.prefetchQuery({
+        queryKey: ["table-rows", connId, schema, tableName, 0, 50, [], []],
+        queryFn: () =>
+          tableListRows({
+            tableRef: { connectionId: connId, schema, table: tableName },
+            page: 0,
+            pageSize: 50,
+            sort: [],
+            filters: [],
+          }),
+      });
+    },
+    [selectedConnection, queryClient, getTableDetails, tableListRows],
+  );
 
   const handleNewQuery = () => {
     if (!selectedConnection) return;
@@ -566,6 +595,10 @@ function DatabaseConnectionPageContent() {
                       key={key}
                       type="button"
                       onClick={() => setSelectedTableKey(key)}
+                      onMouseEnter={() =>
+                        prefetchTable(table.schema, table.name)
+                      }
+                      onFocus={() => prefetchTable(table.schema, table.name)}
                       className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
                         isSelected ? "bg-muted" : "hover:bg-muted/60"
                       }`}

@@ -37,6 +37,12 @@ export interface QueryResult {
 export interface SchemaColumn {
   name: string;
   data_type: string;
+  /**
+   * `udt_name` de `information_schema.columns`.
+   * Útil para distinguir arrays (`_int4`, `_text`, …), enums (nome do enum)
+   * e outros tipos que aparecem genéricos como `ARRAY`/`USER-DEFINED` em `data_type`.
+   */
+  udt_name?: string | null;
   is_nullable: boolean;
   column_default: string | null;
 }

@@ -15,6 +15,11 @@ import {
   Wand,
 } from "lucide-react";
 import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
   useCallback,
   useDeferredValue,
   useEffect,
@@ -157,18 +162,23 @@ function parseByType(raw: string, column: SchemaColumn): unknown {
     }
   }
 
-  // Arrays: se parece JSON, tenta parse; senão envia literal.
-  if (
-    dataType === "array" ||
-    dataType.startsWith("_") ||
-    dataType.endsWith("[]")
-  ) {
-    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+  // Arrays PG (ex.: int[], text[]). Aceita ambas formas:
+  //   - JSON `[1,2,3]`        -> parse como JSON, backend emite literal PG array.
+  //   - Literal PG `{1,2,3}`  -> enviado como string; backend faz cast ao tipo do elemento.
+  const udt = column.udt_name?.toLowerCase() ?? "";
+  const isArrayColumn =
+    dataType === "array" || udt.startsWith("_") || dataType.endsWith("[]");
+  if (isArrayColumn) {
+    if (trimmed.startsWith("[")) {
       try {
         return JSON.parse(raw);
       } catch {
-        return raw;
+        // JSON malformado cai no fallback string abaixo.
       }
+    }
+    if (trimmed.startsWith("{")) {
+      // Literal PG. Mantém como string — backend trata ao montar o SQL.
+      return trimmed;
     }
   }
 
@@ -202,7 +212,8 @@ export function TableDataEditor({
     [connectionId, table.name, table.schema],
   );
 
-  const [isLoading, setIsLoading] = useState(false);
+  const queryClient = useQueryClient();
+
   const [isSaving, setIsSaving] = useState(false);
   const [isTruncating, setIsTruncating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -215,12 +226,6 @@ export function TableDataEditor({
   );
   const [filterValue, setFilterValue] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-
-  const [rowsResponse, setRowsResponse] = useState<TableRowsResponse | null>(
-    null,
-  );
-  const [refreshTick, setRefreshTick] = useState(0);
-  const loadRowsRequestIdRef = useRef(0);
 
   const [visibleColumns, setVisibleColumns] = useState<string[]>(
     table.columns.map((column) => column.name),
@@ -284,7 +289,6 @@ export function TableDataEditor({
     setSelectedRowKeys(new Set());
     setFocusedCell(null);
     setColumnWidths({});
-    setRowsResponse(null);
   }, [table.columns, table.name, table.schema]);
 
   const deferredFilterValue = useDeferredValue(filterValue);
@@ -300,55 +304,43 @@ export function TableDataEditor({
     ];
   }, [filterColumn, deferredFilterValue]);
 
+  const {
+    data: rowsResponse = null,
+    isFetching: isLoading,
+    error: rowsError,
+  } = useQuery({
+    queryKey: [
+      "table-rows",
+      connectionId,
+      table.schema,
+      table.name,
+      page,
+      pageSize,
+      sort,
+      serverFilters,
+    ],
+    queryFn: () =>
+      tableListRows({
+        tableRef,
+        page,
+        pageSize,
+        sort,
+        filters: serverFilters,
+      }),
+    placeholderData: keepPreviousData,
+  });
+
   useEffect(() => {
-    let isActive = true;
-
-    const loadRows = async () => {
-      const requestId = ++loadRowsRequestIdRef.current;
-      setIsLoading(true);
+    if (!rowsError) {
       setError(null);
-      try {
-        const response = await tableListRows({
-          tableRef,
-          page,
-          pageSize,
-          sort,
-          filters: serverFilters,
-        });
-        if (!isActive || requestId !== loadRowsRequestIdRef.current) return;
-        setRowsResponse(response);
-      } catch (err) {
-        if (!isActive || requestId !== loadRowsRequestIdRef.current) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load table rows",
-        );
-      } finally {
-        if (isActive && requestId === loadRowsRequestIdRef.current) {
-          setIsLoading(false);
-        }
-      }
-    };
-
-    loadRows().catch((err) => {
-      if (!isActive) return;
-      setError(
-        err instanceof Error ? err.message : "Failed to load table rows",
-      );
-      setIsLoading(false);
-    });
-
-    return () => {
-      isActive = false;
-    };
-  }, [
-    page,
-    pageSize,
-    refreshTick,
-    serverFilters,
-    sort,
-    tableListRows,
-    tableRef,
-  ]);
+      return;
+    }
+    setError(
+      rowsError instanceof Error
+        ? rowsError.message
+        : "Failed to load table rows",
+    );
+  }, [rowsError]);
 
   // Clear selection when page, sort, or filters change
   useEffect(() => {
@@ -673,7 +665,9 @@ export function TableDataEditor({
 
       await tableSaveChanges({ tableRef, inserts, updates, deletes });
       discardDrafts();
-      setRefreshTick((current) => current + 1);
+      await queryClient.invalidateQueries({
+        queryKey: ["table-rows", connectionId, table.schema, table.name],
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save changes");
     } finally {
@@ -689,7 +683,9 @@ export function TableDataEditor({
     try {
       await tableTruncate(tableRef);
       discardDrafts();
-      setRefreshTick((current) => current + 1);
+      await queryClient.invalidateQueries({
+        queryKey: ["table-rows", connectionId, table.schema, table.name],
+      });
       setPendingTruncate(false);
       setConfirmText("");
     } catch (err) {
@@ -1086,7 +1082,16 @@ export function TableDataEditor({
           <Button
             variant="outline"
             size="icon-sm"
-            onClick={() => setRefreshTick((v) => v + 1)}
+            onClick={() =>
+              queryClient.invalidateQueries({
+                queryKey: [
+                  "table-rows",
+                  connectionId,
+                  table.schema,
+                  table.name,
+                ],
+              })
+            }
           >
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
