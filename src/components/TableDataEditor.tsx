@@ -4,6 +4,7 @@ import {
   Columns3,
   Database,
   Download,
+  Expand,
   Filter,
   Loader2,
   Plus,
@@ -31,6 +32,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { CellExpandPopover } from "@/components/CellExpandPopover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -480,7 +482,6 @@ export function TableDataEditor({
     if (!editingCell) return;
     const column = columnMap[editingCell.column];
     if (!column) return;
-
     const parsed = parseByType(editingValue, column);
 
     if (editingCell.source === "insert") {
@@ -528,6 +529,74 @@ export function TableDataEditor({
 
     cancelEditing();
   };
+
+  /**
+   * Aplica um valor editado no popover de expansão para uma linha existente.
+   *
+   * Difere de `persistEditing` por receber `rawText` + `baseRow` diretamente,
+   * sem depender do estado `editingCell`/`editingValue` usado pela edição inline.
+   */
+  const applyExpandedEditToRow = useCallback(
+    (
+      rowKey: string,
+      baseRow: RowRecord,
+      columnName: string,
+      rawText: string,
+    ) => {
+      if (primaryKey.length === 0) return;
+      const column = columnMap[columnName];
+      if (!column) return;
+
+      const parsed = parseByType(rawText, column);
+      const originalValue = baseRow[columnName];
+      const unchanged =
+        JSON.stringify(originalValue) === JSON.stringify(parsed);
+
+      setDraftUpdates((current) => {
+        const next = { ...current };
+        const existing = next[rowKey] ?? {
+          primaryKey: Object.fromEntries(
+            primaryKey.map((pk) => [pk, baseRow[pk]]),
+          ),
+          changes: {},
+        };
+
+        const changes = { ...existing.changes };
+        if (unchanged) {
+          delete changes[columnName];
+        } else {
+          changes[columnName] = parsed;
+        }
+
+        if (Object.keys(changes).length === 0) {
+          delete next[rowKey];
+        } else {
+          next[rowKey] = { ...existing, changes };
+        }
+
+        return next;
+      });
+    },
+    [columnMap, primaryKey],
+  );
+
+  /** Aplica um valor do popover em uma linha de insert em rascunho. */
+  const applyExpandedEditToInsert = useCallback(
+    (insertIndex: number, columnName: string, rawText: string) => {
+      const column = columnMap[columnName];
+      if (!column) return;
+      const parsed = parseByType(rawText, column);
+
+      setDraftInserts((current) => {
+        const next = [...current];
+        const row = { ...(next[insertIndex] ?? {}) };
+        row[columnName] = parsed;
+        next[insertIndex] = row;
+        return next;
+      });
+    },
+    [columnMap],
+  );
 
   const handleAddDraftRecord = () => {
     const row: RowRecord = {};
@@ -1125,7 +1194,7 @@ export function TableDataEditor({
                     return (
                       <TableCell
                         key={`insert:${insertIndex}:${columnName}`}
-                        className={`font-mono align-middle border-r border-border last:border-r-0 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""} ${!colWidth ? "max-w-[280px]" : ""}`}
+                        className={`group/cell relative font-mono align-middle border-r border-border last:border-r-0 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""} ${!colWidth ? "max-w-[280px]" : ""}`}
                         style={
                           colWidth
                             ? { width: colWidth, minWidth: colWidth }
@@ -1193,15 +1262,43 @@ export function TableDataEditor({
                             />
                           </div>
                         ) : (
-                          <span
-                            className={
-                              value === null || value === undefined
-                                ? "italic text-muted-foreground/60"
-                                : ""
-                            }
-                          >
-                            {normalizeDisplay(value)}
-                          </span>
+                          <>
+                            <span
+                              className={
+                                value === null || value === undefined
+                                  ? "italic text-muted-foreground/60"
+                                  : ""
+                              }
+                            >
+                              {normalizeDisplay(value)}
+                            </span>
+                            <CellExpandPopover
+                              columnName={columnName}
+                              column={columnMap[columnName]}
+                              initialValue={value}
+                              onSave={(rawText) =>
+                                applyExpandedEditToInsert(
+                                  insertIndex,
+                                  columnName,
+                                  rawText,
+                                )
+                              }
+                              trigger={
+                                <button
+                                  type="button"
+                                  aria-label={`Expand ${columnName}`}
+                                  title="Expand (open editor)"
+                                  onClick={(event) => event.stopPropagation()}
+                                  onMouseDown={(event) =>
+                                    event.stopPropagation()
+                                  }
+                                  className={`absolute right-1 top-1/2 -translate-y-1/2 z-10 flex h-5 w-5 items-center justify-center rounded border bg-background/95 text-muted-foreground shadow-sm opacity-0 transition-opacity group-hover/cell:opacity-100 focus-visible:opacity-100 hover:text-foreground hover:bg-muted data-[popup-open]:opacity-100 ${isFocusedInsert ? "opacity-100" : ""}`}
+                                >
+                                  <Expand className="h-3 w-3" />
+                                </button>
+                              }
+                            />
+                          </>
                         )}
                       </TableCell>
                     );
@@ -1256,7 +1353,7 @@ export function TableDataEditor({
                       return (
                         <TableCell
                           key={`${rowKey}:${columnName}`}
-                          className={`font-mono align-middle truncate border-r border-border last:border-r-0 ${!colWidth ? "max-w-[280px]" : ""} ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
+                          className={`group/cell relative font-mono align-middle truncate border-r border-border last:border-r-0 ${!colWidth ? "max-w-[280px]" : ""} ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
                           style={
                             colWidth
                               ? { width: colWidth, minWidth: colWidth }
@@ -1355,32 +1452,64 @@ export function TableDataEditor({
                               )}
                             </div>
                           ) : (
-                            <span
-                              className={
-                                draftValue !== undefined
-                                  ? "text-amber-700 dark:text-amber-400"
-                                  : isNull
-                                    ? "italic text-muted-foreground/60"
-                                    : ""
-                              }
-                            >
-                              {normalizeDisplay(effectiveValue)}
-                              {fk ? (
-                                <button
-                                  type="button"
-                                  className="ml-1 text-[10px] text-muted-foreground/60 underline-offset-2 hover:underline hover:text-muted-foreground"
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    onOpenRelatedTable?.(
-                                      fk.referenced_schema ?? table.schema,
-                                      fk.referenced_table,
-                                    );
-                                  }}
-                                >
-                                  ({fk.referenced_table}.{fk.referenced_column})
-                                </button>
-                              ) : null}
-                            </span>
+                            <>
+                              <span
+                                className={
+                                  draftValue !== undefined
+                                    ? "text-amber-700 dark:text-amber-400"
+                                    : isNull
+                                      ? "italic text-muted-foreground/60"
+                                      : ""
+                                }
+                              >
+                                {normalizeDisplay(effectiveValue)}
+                                {fk ? (
+                                  <button
+                                    type="button"
+                                    className="ml-1 text-[10px] text-muted-foreground/60 underline-offset-2 hover:underline hover:text-muted-foreground"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      onOpenRelatedTable?.(
+                                        fk.referenced_schema ?? table.schema,
+                                        fk.referenced_table,
+                                      );
+                                    }}
+                                  >
+                                    ({fk.referenced_table}.
+                                    {fk.referenced_column})
+                                  </button>
+                                ) : null}
+                              </span>
+                              {/* Botão de expansão: aparece em hover ou com a célula focada. */}
+                              <CellExpandPopover
+                                columnName={columnName}
+                                column={columnMap[columnName]}
+                                initialValue={effectiveValue}
+                                readOnly={primaryKey.length === 0}
+                                onSave={(rawText) =>
+                                  applyExpandedEditToRow(
+                                    rowKey,
+                                    row,
+                                    columnName,
+                                    rawText,
+                                  )
+                                }
+                                trigger={
+                                  <button
+                                    type="button"
+                                    aria-label={`Expand ${columnName}`}
+                                    title="Expand (open editor)"
+                                    onClick={(event) => event.stopPropagation()}
+                                    onMouseDown={(event) =>
+                                      event.stopPropagation()
+                                    }
+                                    className={`absolute right-1 top-1/2 -translate-y-1/2 z-10 flex h-5 w-5 items-center justify-center rounded border bg-background/95 text-muted-foreground shadow-sm opacity-0 transition-opacity group-hover/cell:opacity-100 focus-visible:opacity-100 hover:text-foreground hover:bg-muted data-[popup-open]:opacity-100 ${isFocused ? "opacity-100" : ""}`}
+                                  >
+                                    <Expand className="h-3 w-3" />
+                                  </button>
+                                }
+                              />
+                            </>
                           )}
                         </TableCell>
                       );
