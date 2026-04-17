@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,6 +14,14 @@ import {
   Wand,
 } from "lucide-react";
 import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -25,8 +32,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -92,7 +99,8 @@ function quoteIdentifier(identifier: string): string {
 
 function quoteValue(value: unknown): string {
   if (value === null || value === undefined) return "NULL";
-  if (typeof value === "number") return Number.isFinite(value) ? `${value}` : "NULL";
+  if (typeof value === "number")
+    return Number.isFinite(value) ? `${value}` : "NULL";
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   if (typeof value === "object") {
     return `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
@@ -133,7 +141,11 @@ function parseByType(raw: string, column: SchemaColumn): unknown {
   return raw;
 }
 
-function rowKeyFromPk(pkColumns: string[], row: RowRecord, fallback: string): string {
+function rowKeyFromPk(
+  pkColumns: string[],
+  row: RowRecord,
+  fallback: string,
+): string {
   if (pkColumns.length === 0) return fallback;
   const parts = pkColumns.map((column) => normalizeDisplay(row[column]));
   return `pk:${parts.join("|")}`;
@@ -161,20 +173,29 @@ export function TableDataEditor({
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [sort, setSort] = useState<TableSort[]>([]);
-  const [filterColumn, setFilterColumn] = useState<string>(table.columns[0]?.name ?? "");
+  const [filterColumn, setFilterColumn] = useState<string>(
+    table.columns[0]?.name ?? "",
+  );
   const [filterValue, setFilterValue] = useState("");
   const [showFilters, setShowFilters] = useState(false);
 
-  const [rowsResponse, setRowsResponse] = useState<TableRowsResponse | null>(null);
+  const [rowsResponse, setRowsResponse] = useState<TableRowsResponse | null>(
+    null,
+  );
   const [refreshTick, setRefreshTick] = useState(0);
+  const loadRowsRequestIdRef = useRef(0);
 
   const [visibleColumns, setVisibleColumns] = useState<string[]>(
     table.columns.map((column) => column.name),
   );
 
   const [draftInserts, setDraftInserts] = useState<RowRecord[]>([]);
-  const [draftUpdates, setDraftUpdates] = useState<Record<string, RowUpdateDraft>>({});
-  const [draftDeletes, setDraftDeletes] = useState<Record<string, DeleteDraft>>({});
+  const [draftUpdates, setDraftUpdates] = useState<
+    Record<string, RowUpdateDraft>
+  >({});
+  const [draftDeletes, setDraftDeletes] = useState<Record<string, DeleteDraft>>(
+    {},
+  );
 
   const [editingCell, setEditingCell] = useState<{
     rowKey: string;
@@ -192,15 +213,26 @@ export function TableDataEditor({
   const [confirmText, setConfirmText] = useState("");
 
   // Row selection
-  const [selectedRowKeys, setSelectedRowKeys] = useState<Set<string>>(new Set());
-  const lastClickedRowRef = useRef<{ rowKey: string; index: number } | null>(null);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Set<string>>(
+    new Set(),
+  );
+  const lastClickedRowRef = useRef<{ rowKey: string; index: number } | null>(
+    null,
+  );
 
   // Column resizing
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
-  const resizeRef = useRef<{ column: string; startX: number; startWidth: number } | null>(null);
+  const resizeRef = useRef<{
+    column: string;
+    startX: number;
+    startWidth: number;
+  } | null>(null);
 
   // Keyboard navigation – focused cell
-  const [focusedCell, setFocusedCell] = useState<{ rowKey: string; column: string } | null>(null);
+  const [focusedCell, setFocusedCell] = useState<{
+    rowKey: string;
+    column: string;
+  } | null>(null);
 
   useEffect(() => {
     setVisibleColumns(table.columns.map((column) => column.name));
@@ -215,15 +247,27 @@ export function TableDataEditor({
     setSelectedRowKeys(new Set());
     setFocusedCell(null);
     setColumnWidths({});
+    setRowsResponse(null);
   }, [table.columns, table.name, table.schema]);
 
+  const deferredFilterValue = useDeferredValue(filterValue);
+
   const serverFilters = useMemo<TableFilter[]>(() => {
-    if (!filterValue.trim() || !filterColumn) return [];
-    return [{ column: filterColumn, operator: "contains", value: filterValue.trim() }];
-  }, [filterColumn, filterValue]);
+    if (!deferredFilterValue.trim() || !filterColumn) return [];
+    return [
+      {
+        column: filterColumn,
+        operator: "contains",
+        value: deferredFilterValue.trim(),
+      },
+    ];
+  }, [filterColumn, deferredFilterValue]);
 
   useEffect(() => {
+    let isActive = true;
+
     const loadRows = async () => {
+      const requestId = ++loadRowsRequestIdRef.current;
       setIsLoading(true);
       setError(null);
       try {
@@ -234,19 +278,40 @@ export function TableDataEditor({
           sort,
           filters: serverFilters,
         });
+        if (!isActive || requestId !== loadRowsRequestIdRef.current) return;
         setRowsResponse(response);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load table rows");
+        if (!isActive || requestId !== loadRowsRequestIdRef.current) return;
+        setError(
+          err instanceof Error ? err.message : "Failed to load table rows",
+        );
       } finally {
-        setIsLoading(false);
+        if (isActive && requestId === loadRowsRequestIdRef.current) {
+          setIsLoading(false);
+        }
       }
     };
 
     loadRows().catch((err) => {
-      setError(err instanceof Error ? err.message : "Failed to load table rows");
+      if (!isActive) return;
+      setError(
+        err instanceof Error ? err.message : "Failed to load table rows",
+      );
       setIsLoading(false);
     });
-  }, [page, pageSize, refreshTick, serverFilters, sort, tableListRows, tableRef]);
+
+    return () => {
+      isActive = false;
+    };
+  }, [
+    page,
+    pageSize,
+    refreshTick,
+    serverFilters,
+    sort,
+    tableListRows,
+    tableRef,
+  ]);
 
   // Clear selection when page, sort, or filters change
   useEffect(() => {
@@ -255,6 +320,13 @@ export function TableDataEditor({
 
   const primaryKey = rowsResponse?.primaryKey ?? [];
   const foreignKeys = rowsResponse?.foreignKeys ?? [];
+  const foreignKeysByColumn = useMemo(() => {
+    const map = new Map<string, SchemaForeignKey>();
+    for (const fk of foreignKeys) {
+      map.set(fk.column_name, fk);
+    }
+    return map;
+  }, [foreignKeys]);
 
   const rows = rowsResponse?.rows ?? [];
   const isBlockingTableLoading = isLoading && !rowsResponse;
@@ -280,7 +352,8 @@ export function TableDataEditor({
     [draftDeletes, draftInserts.length, draftUpdates],
   );
 
-  const hasDraftChanges = dirtyCounts.inserts + dirtyCounts.updates + dirtyCounts.deletes > 0;
+  const hasDraftChanges =
+    dirtyCounts.inserts + dirtyCounts.updates + dirtyCounts.deletes > 0;
 
   const columnMap = useMemo(() => {
     const map: Record<string, SchemaColumn> = {};
@@ -290,45 +363,66 @@ export function TableDataEditor({
     return map;
   }, [table.columns]);
 
-  const findFkForColumn = (column: string): SchemaForeignKey | undefined =>
-    foreignKeys.find((fk) => fk.column_name === column);
+  const findFkForColumn = useCallback(
+    (column: string): SchemaForeignKey | undefined =>
+      foreignKeysByColumn.get(column),
+    [foreignKeysByColumn],
+  );
 
-  const loadFkOptions = async (columnName: string, query: string) => {
-    const fk = findFkForColumn(columnName);
-    if (!fk) {
-      setFkOptions(null);
-      return;
-    }
+  const loadFkOptions = useCallback(
+    async (columnName: string, query: string) => {
+      const fk = findFkForColumn(columnName);
+      if (!fk) {
+        setFkOptions(null);
+        return;
+      }
 
-    setIsLoadingFk(true);
-    try {
-      const response = await tableFkLookup({
-        tableRef,
-        column: columnName,
-        query,
-        page: 0,
-        pageSize: 8,
-      });
-      setFkOptions(response);
-    } catch {
-      setFkOptions(null);
-    } finally {
-      setIsLoadingFk(false);
-    }
-  };
+      setIsLoadingFk(true);
+      try {
+        const response = await tableFkLookup({
+          tableRef,
+          column: columnName,
+          query,
+          page: 0,
+          pageSize: 8,
+        });
+        setFkOptions(response);
+      } catch {
+        setFkOptions(null);
+      } finally {
+        setIsLoadingFk(false);
+      }
+    },
+    [findFkForColumn, tableFkLookup, tableRef],
+  );
 
-  const beginEditExistingCell = useCallback((rowKey: string, row: RowRecord, columnName: string) => {
-    if (primaryKey.length === 0) return;
+  const beginEditExistingCell = useCallback(
+    (
+      rowKey: string,
+      row: RowRecord,
+      columnName: string,
+      options?: { selectAllOnFocus?: boolean },
+    ) => {
+      if (primaryKey.length === 0) return;
 
-    const draftedValue = draftUpdates[rowKey]?.changes[columnName];
-    const currentValue = draftedValue ?? row[columnName];
-    setEditingCell({ rowKey, column: columnName, source: "existing" });
-    setEditingValue(normalizeDisplay(currentValue));
-    void loadFkOptions(columnName, normalizeDisplay(currentValue));
-  }, [primaryKey, draftUpdates]);
+      const draftedValue = draftUpdates[rowKey]?.changes[columnName];
+      const currentValue = draftedValue ?? row[columnName];
+      suppressInlineEditorMouseUpRef.current =
+        options?.selectAllOnFocus ?? true;
+      setEditingCell({ rowKey, column: columnName, source: "existing" });
+      setEditingValue(normalizeDisplay(currentValue));
+      void loadFkOptions(columnName, normalizeDisplay(currentValue));
+    },
+    [primaryKey, draftUpdates, loadFkOptions],
+  );
 
-  const beginEditInsertCell = (insertIndex: number, columnName: string) => {
+  const beginEditInsertCell = (
+    insertIndex: number,
+    columnName: string,
+    options?: { selectAllOnFocus?: boolean },
+  ) => {
     const value = draftInserts[insertIndex]?.[columnName];
+    suppressInlineEditorMouseUpRef.current = options?.selectAllOnFocus ?? true;
     setEditingCell({
       rowKey: `insert:${insertIndex}`,
       column: columnName,
@@ -343,6 +437,43 @@ export function TableDataEditor({
     setEditingCell(null);
     setEditingValue("");
     setFkOptions(null);
+  };
+
+  const keepCaretNavigationInsideInlineInput = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+  ) => {
+    // Do not let arrow navigation leak to the table/container while editing.
+    if (
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "ArrowDown"
+    ) {
+      return;
+    }
+
+    event.stopPropagation();
+
+    const input = event.currentTarget;
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? 0;
+    const hasSelection = start !== end;
+
+    if (event.key === "ArrowLeft" && !hasSelection && start === 0) {
+      event.preventDefault();
+    }
+
+    if (
+      event.key === "ArrowRight" &&
+      !hasSelection &&
+      end >= input.value.length
+    ) {
+      event.preventDefault();
+    }
+
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+    }
   };
 
   const persistEditing = (baseRow?: RowRecord) => {
@@ -373,7 +504,9 @@ export function TableDataEditor({
     setDraftUpdates((current) => {
       const next = { ...current };
       const existing = next[editingCell.rowKey] ?? {
-        primaryKey: Object.fromEntries(primaryKey.map((pk) => [pk, baseRow[pk]])),
+        primaryKey: Object.fromEntries(
+          primaryKey.map((pk) => [pk, baseRow[pk]]),
+        ),
         changes: {},
       };
 
@@ -403,7 +536,6 @@ export function TableDataEditor({
     }
     setDraftInserts((current) => [...current, row]);
   };
-
 
   const discardDrafts = () => {
     setDraftInserts([]);
@@ -479,7 +611,8 @@ export function TableDataEditor({
     [...allVisibleRowKeys].every((key) => selectedRowKeys.has(key));
 
   const isSomeSelected =
-    !isAllSelected && [...allVisibleRowKeys].some((key) => selectedRowKeys.has(key));
+    !isAllSelected &&
+    [...allVisibleRowKeys].some((key) => selectedRowKeys.has(key));
 
   const toggleSelectAll = useCallback(() => {
     if (isAllSelected) {
@@ -491,6 +624,14 @@ export function TableDataEditor({
 
   const handleRowClick = useCallback(
     (rowKey: string, index: number, event: React.MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (
+        target.closest(
+          "input,textarea,select,button,a,[contenteditable='true']",
+        )
+      ) {
+        return;
+      }
       if (event.shiftKey && lastClickedRowRef.current) {
         const start = Math.min(lastClickedRowRef.current.index, index);
         const end = Math.max(lastClickedRowRef.current.index, index);
@@ -515,6 +656,18 @@ export function TableDataEditor({
       lastClickedRowRef.current = { rowKey, index };
     },
     [effectiveRows],
+  );
+
+  const clearSelectionOnOutsideClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement;
+      if (target.closest('[data-row-selection-scope="row"]')) return;
+      if (selectedRowKeys.size === 0 && !focusedCell) return;
+      setSelectedRowKeys(new Set());
+      setFocusedCell(null);
+      lastClickedRowRef.current = null;
+    },
+    [selectedRowKeys.size, focusedCell],
   );
 
   const batchDeleteSelected = useCallback(() => {
@@ -548,18 +701,27 @@ export function TableDataEditor({
   // ── Column resizing ───────────────────────────────────────────
   const columnWidthsRef = useRef(columnWidths);
   columnWidthsRef.current = columnWidths;
+  const suppressInlineEditorMouseUpRef = useRef(false);
 
   const handleResizeMouseDown = useCallback(
     (column: string, event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
       const currentWidth = columnWidthsRef.current[column] ?? 120;
-      resizeRef.current = { column, startX: event.clientX, startWidth: currentWidth };
+      resizeRef.current = {
+        column,
+        startX: event.clientX,
+        startWidth: currentWidth,
+      };
       const handleMouseMove = (e: MouseEvent) => {
-        if (!resizeRef.current) return;
-        const delta = e.clientX - resizeRef.current.startX;
-        const newWidth = Math.max(60, resizeRef.current.startWidth + delta);
-        setColumnWidths((prev) => ({ ...prev, [resizeRef.current!.column]: newWidth }));
+        const resizeState = resizeRef.current;
+        if (!resizeState) return;
+        const delta = e.clientX - resizeState.startX;
+        const newWidth = Math.max(60, resizeState.startWidth + delta);
+        setColumnWidths((prev) => ({
+          ...prev,
+          [resizeState.column]: newWidth,
+        }));
       };
       const handleMouseUp = () => {
         resizeRef.current = null;
@@ -593,7 +755,8 @@ export function TableDataEditor({
       if (!focusedCell) return;
 
       const currentIdx = allNavigableCells.findIndex(
-        (c) => c.rowKey === focusedCell.rowKey && c.column === focusedCell.column,
+        (c) =>
+          c.rowKey === focusedCell.rowKey && c.column === focusedCell.column,
       );
       if (currentIdx === -1) return;
 
@@ -611,7 +774,10 @@ export function TableDataEditor({
           break;
         case "ArrowDown":
           event.preventDefault();
-          nextIdx = Math.min(currentIdx + colsCount, allNavigableCells.length - 1);
+          nextIdx = Math.min(
+            currentIdx + colsCount,
+            allNavigableCells.length - 1,
+          );
           break;
         case "ArrowUp":
           event.preventDefault();
@@ -628,8 +794,16 @@ export function TableDataEditor({
         case "Enter": {
           event.preventDefault();
           // Enter on a focused cell starts editing
-          const entry = effectiveRowsRef.current.find((r) => r.rowKey === focusedCell.rowKey);
-          if (entry) beginEditExistingCell(focusedCell.rowKey, entry.row, focusedCell.column);
+          const entry = effectiveRowsRef.current.find(
+            (r) => r.rowKey === focusedCell.rowKey,
+          );
+          if (entry)
+            beginEditExistingCell(
+              focusedCell.rowKey,
+              entry.row,
+              focusedCell.column,
+              { selectAllOnFocus: false },
+            );
           return;
         }
         case "Escape":
@@ -643,7 +817,13 @@ export function TableDataEditor({
       const next = allNavigableCells[nextIdx];
       if (next) setFocusedCell(next);
     },
-    [editingCell, focusedCell, allNavigableCells, visibleColumns.length, beginEditExistingCell],
+    [
+      editingCell,
+      focusedCell,
+      allNavigableCells,
+      visibleColumns.length,
+      beginEditExistingCell,
+    ],
   );
 
   // ── Export CSV / JSON ──────────────────────────────────────────
@@ -694,16 +874,25 @@ export function TableDataEditor({
   );
 
   return (
-    <div className="h-full flex flex-col min-h-0">
+    <div
+      className="h-full flex flex-col min-h-0"
+      onClickCapture={clearSelectionOnOutsideClick}
+    >
       <div className="border-b px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setShowFilters((v) => !v)}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setShowFilters((v) => !v)}
+          >
             <Filter className="h-3.5 w-3.5" />
             Filters
           </Button>
 
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+            <DropdownMenuTrigger
+              render={<Button variant="outline" size="sm" />}
+            >
               <Columns3 className="h-3.5 w-3.5" />
               Columns
             </DropdownMenuTrigger>
@@ -748,14 +937,21 @@ export function TableDataEditor({
           </Button>
 
           {selectedRowKeys.size > 0 && (
-            <Button variant="destructive" size="sm" onClick={() => setPendingBatchDelete(true)} disabled={primaryKey.length === 0}>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => setPendingBatchDelete(true)}
+              disabled={primaryKey.length === 0}
+            >
               <Trash2 className="h-3.5 w-3.5" />
               Delete ({selectedRowKeys.size})
             </Button>
           )}
 
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+            <DropdownMenuTrigger
+              render={<Button variant="outline" size="sm" />}
+            >
               <Download className="h-3.5 w-3.5" />
               Export page
             </DropdownMenuTrigger>
@@ -771,7 +967,9 @@ export function TableDataEditor({
         </div>
 
         <div className="flex items-center gap-2 text-xs">
-          <Badge variant="outline">{rowsResponse?.totalEstimate ?? 0} rows</Badge>
+          <Badge variant="outline">
+            {rowsResponse?.totalEstimate ?? 0} rows
+          </Badge>
           <Badge variant="outline">+{dirtyCounts.inserts}</Badge>
           <Badge variant="outline">~{dirtyCounts.updates}</Badge>
           <Badge variant="outline">-{dirtyCounts.deletes}</Badge>
@@ -781,7 +979,11 @@ export function TableDataEditor({
               Updating...
             </Badge>
           )}
-          <Button variant="outline" size="icon-sm" onClick={() => setRefreshTick((v) => v + 1)}>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setRefreshTick((v) => v + 1)}
+          >
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -814,7 +1016,11 @@ export function TableDataEditor({
         </div>
       )}
 
-      {error && <div className="px-3 py-2 text-xs text-destructive border-b">{error}</div>}
+      {error && (
+        <div className="px-3 py-2 text-xs text-destructive border-b">
+          {error}
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 overflow-auto">
         {isBlockingTableLoading ? (
@@ -822,7 +1028,11 @@ export function TableDataEditor({
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
-          <Table className="text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]" onKeyDown={handleTableKeyDown} tabIndex={0}>
+          <Table
+            className="text-xs border-separate border-spacing-0 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[-2px]"
+            onKeyDown={handleTableKeyDown}
+            tabIndex={0}
+          >
             <TableHeader className="sticky top-0 z-10 bg-muted/40 backdrop-blur-sm border-b-2 border-border">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-12 min-w-12 border-r border-border px-2 text-center">
@@ -835,15 +1045,21 @@ export function TableDataEditor({
                         onClick={toggleSelectAll}
                         className="flex size-4 items-center justify-center rounded-[4px] border border-input bg-primary"
                       >
-                        <svg width="8" height="2"><rect width="8" height="2" fill="white" rx="1" /></svg>
+                        <svg width="8" height="2">
+                          <rect width="8" height="2" fill="white" rx="1" />
+                        </svg>
                       </button>
                     ) : (
-                      <Checkbox checked={false} onCheckedChange={toggleSelectAll} />
+                      <Checkbox
+                        checked={false}
+                        onCheckedChange={toggleSelectAll}
+                      />
                     )}
                   </div>
                 </TableHead>
                 {visibleColumns.map((columnName) => {
-                  const sorted = sort[0]?.column === columnName ? sort[0].direction : null;
+                  const sorted =
+                    sort[0]?.column === columnName ? sort[0].direction : null;
                   const column = columnMap[columnName];
                   const width = columnWidths[columnName];
                   return (
@@ -863,13 +1079,23 @@ export function TableDataEditor({
                         });
                       }}
                     >
-                      <span className="font-semibold text-foreground/90">{columnName}</span>
-                      <span className="ml-1.5 text-[10px] font-normal text-muted-foreground/70">{column?.data_type}</span>
-                      {sorted && <span className="ml-1 text-[10px] font-medium text-primary">{sorted === "asc" ? "↑" : "↓"}</span>}
+                      <span className="font-semibold text-foreground/90">
+                        {columnName}
+                      </span>
+                      <span className="ml-1.5 text-[10px] font-normal text-muted-foreground/70">
+                        {column?.data_type}
+                      </span>
+                      {sorted && (
+                        <span className="ml-1 text-[10px] font-medium text-primary">
+                          {sorted === "asc" ? "↑" : "↓"}
+                        </span>
+                      )}
                       {/* Resize handle */}
                       <div
                         className="absolute right-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors z-20"
-                        onMouseDown={(e) => handleResizeMouseDown(columnName, e)}
+                        onMouseDown={(e) =>
+                          handleResizeMouseDown(columnName, e)
+                        }
                         onClick={(e) => e.stopPropagation()}
                       />
                     </TableHead>
@@ -879,7 +1105,10 @@ export function TableDataEditor({
             </TableHeader>
             <TableBody>
               {draftInserts.map((row, insertIndex) => (
-                <TableRow key={`insert:${insertIndex}`} className="bg-emerald-500/5 hover:bg-emerald-500/10">
+                <TableRow
+                  key={`insert:${insertIndex}`}
+                  className="bg-emerald-500/5 hover:bg-emerald-500/10"
+                >
                   <TableCell className="w-12 min-w-12 text-center text-muted-foreground border-r border-border px-2">
                     N
                   </TableCell>
@@ -896,36 +1125,81 @@ export function TableDataEditor({
                     return (
                       <TableCell
                         key={`insert:${insertIndex}:${columnName}`}
-                        className={`font-mono border-r border-border last:border-r-0 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""} ${!colWidth ? "max-w-[280px]" : ""}`}
-                        style={colWidth ? { width: colWidth, minWidth: colWidth } : undefined}
-                        onDoubleClick={() => beginEditInsertCell(insertIndex, columnName)}
-                        onClick={() => setFocusedCell({ rowKey: `insert:${insertIndex}`, column: columnName })}
+                        className={`font-mono align-middle border-r border-border last:border-r-0 ${isFocusedInsert ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""} ${!colWidth ? "max-w-[280px]" : ""}`}
+                        style={
+                          colWidth
+                            ? { width: colWidth, minWidth: colWidth }
+                            : undefined
+                        }
+                        onDoubleClick={() =>
+                          beginEditInsertCell(insertIndex, columnName)
+                        }
+                        onClick={() =>
+                          setFocusedCell({
+                            rowKey: `insert:${insertIndex}`,
+                            column: columnName,
+                          })
+                        }
                       >
                         {isEditing ? (
-                          <Input
-                            autoFocus
-                            value={editingValue}
-                            onChange={(event) => {
-                              setEditingValue(event.target.value);
-                              void loadFkOptions(columnName, event.target.value);
-                            }}
-                            onBlur={() => persistEditing()}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter") {
+                          <div className="relative">
+                            <span className="invisible block whitespace-nowrap">
+                              {normalizeDisplay(value)}
+                            </span>
+                            <Input
+                              autoFocus
+                              value={editingValue}
+                              onChange={(event) => {
+                                setEditingValue(event.target.value);
+                                void loadFkOptions(
+                                  columnName,
+                                  event.target.value,
+                                );
+                              }}
+                              onBlur={() => persistEditing()}
+                              onFocus={(event) => {
+                                if (!suppressInlineEditorMouseUpRef.current)
+                                  return;
+                                event.currentTarget.select();
+                              }}
+                              onMouseUp={(event) => {
+                                if (!suppressInlineEditorMouseUpRef.current)
+                                  return;
                                 event.preventDefault();
-                                persistEditing();
-                                // Advance to next column in the same insert row
-                                const colIdx = visibleColumns.indexOf(columnName);
-                                if (colIdx >= 0 && colIdx < visibleColumns.length - 1) {
-                                  setFocusedCell({ rowKey: `insert:${insertIndex}`, column: visibleColumns[colIdx + 1] });
+                                suppressInlineEditorMouseUpRef.current = false;
+                              }}
+                              onKeyDown={(event) => {
+                                keepCaretNavigationInsideInlineInput(event);
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  persistEditing();
+                                  // Advance to next column in the same insert row
+                                  const colIdx =
+                                    visibleColumns.indexOf(columnName);
+                                  if (
+                                    colIdx >= 0 &&
+                                    colIdx < visibleColumns.length - 1
+                                  ) {
+                                    setFocusedCell({
+                                      rowKey: `insert:${insertIndex}`,
+                                      column: visibleColumns[colIdx + 1],
+                                    });
+                                  }
                                 }
-                              }
-                              if (event.key === "Escape") cancelEditing();
-                            }}
-                            className="h-7 text-xs"
-                          />
+                                if (event.key === "Escape") cancelEditing();
+                              }}
+                              onMouseDown={(event) => event.stopPropagation()}
+                              className="absolute inset-0 h-auto min-h-0 w-full rounded-none border-0 bg-transparent px-0 py-0 font-mono !text-xs leading-4 md:!text-xs shadow-none focus-visible:ring-0"
+                            />
+                          </div>
                         ) : (
-                          <span className={value === null || value === undefined ? "italic text-muted-foreground/60" : ""}>
+                          <span
+                            className={
+                              value === null || value === undefined
+                                ? "italic text-muted-foreground/60"
+                                : ""
+                            }
+                          >
                             {normalizeDisplay(value)}
                           </span>
                         )}
@@ -939,138 +1213,188 @@ export function TableDataEditor({
                 const isSelected = selectedRowKeys.has(rowKey);
                 const isRowUpdated = !!draftUpdates[rowKey];
                 return (
-                <TableRow
-                  key={rowKey}
-                  className={`${isSelected ? "bg-primary/10" : isRowUpdated ? "bg-amber-500/5" : index % 2 === 1 ? "bg-muted/30" : ""}`}
-                  onClick={(e) => handleRowClick(rowKey, index, e)}
-                >
-                  <TableCell className="w-12 min-w-12 border-r border-border px-2" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-center">
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => {
-                          setSelectedRowKeys((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(rowKey)) next.delete(rowKey);
-                            else next.add(rowKey);
-                            return next;
-                          });
-                        }}
-                      />
-                    </div>
-                  </TableCell>
-                  {visibleColumns.map((columnName) => {
-                    const draftValue = draftUpdates[rowKey]?.changes[columnName];
-                    const effectiveValue = draftValue ?? row[columnName];
-                    const isEditing =
-                      editingCell?.source === "existing" &&
-                      editingCell.rowKey === rowKey &&
-                      editingCell.column === columnName;
-                    const isFocused =
-                      focusedCell?.rowKey === rowKey &&
-                      focusedCell?.column === columnName;
-                    const fk = findFkForColumn(columnName);
-                    const isNull = effectiveValue === null || effectiveValue === undefined;
-                    const colWidth = columnWidths[columnName];
+                  <TableRow
+                    key={rowKey}
+                    data-row-selection-scope="row"
+                    className={`${isSelected ? "bg-primary/10" : isRowUpdated ? "bg-amber-500/5" : index % 2 === 1 ? "bg-muted/30" : ""}`}
+                    onClick={(e) => handleRowClick(rowKey, index, e)}
+                  >
+                    <TableCell
+                      className="w-12 min-w-12 border-r border-border px-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center justify-center">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={() => {
+                            setSelectedRowKeys((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(rowKey)) next.delete(rowKey);
+                              else next.add(rowKey);
+                              return next;
+                            });
+                          }}
+                        />
+                      </div>
+                    </TableCell>
+                    {visibleColumns.map((columnName) => {
+                      const draftValue =
+                        draftUpdates[rowKey]?.changes[columnName];
+                      const effectiveValue = draftValue ?? row[columnName];
+                      const isEditing =
+                        editingCell?.source === "existing" &&
+                        editingCell.rowKey === rowKey &&
+                        editingCell.column === columnName;
+                      const isFocused =
+                        focusedCell?.rowKey === rowKey &&
+                        focusedCell?.column === columnName;
+                      const fk = findFkForColumn(columnName);
+                      const isNull =
+                        effectiveValue === null || effectiveValue === undefined;
+                      const colWidth = columnWidths[columnName];
 
-                    return (
-                      <TableCell
-                        key={`${rowKey}:${columnName}`}
-                        className={`font-mono truncate border-r border-border last:border-r-0 ${!colWidth ? "max-w-[280px]" : ""} ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
-                        style={colWidth ? { width: colWidth, minWidth: colWidth } : undefined}
-                        title={normalizeDisplay(effectiveValue)}
-                        onDoubleClick={() => beginEditExistingCell(rowKey, row, columnName)}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setFocusedCell({ rowKey, column: columnName });
-                        }}
-                      >
-                        {isEditing ? (
-                          <div className="space-y-1">
-                            <Input
-                              autoFocus
-                              value={editingValue}
-                              onChange={(event) => {
-                                setEditingValue(event.target.value);
-                                void loadFkOptions(columnName, event.target.value);
-                              }}
-                              onBlur={() => persistEditing(row)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault();
-                                  persistEditing(row);
-                                  // Advance focus to next cell after saving
-                                  const cellIdx = allNavigableCells.findIndex(
-                                    (c) => c.rowKey === rowKey && c.column === columnName,
-                                  );
-                                  const next =
-                                    cellIdx >= 0 && cellIdx < allNavigableCells.length - 1
-                                      ? allNavigableCells[cellIdx + 1]
-                                      : null;
-                                  if (
-                                    next &&
-                                    effectiveRowsRef.current.some(
-                                      (r) => r.rowKey === next.rowKey,
-                                    )
-                                  ) {
-                                    setFocusedCell(next);
-                                  }
-                                }
-                                if (event.key === "Escape") cancelEditing();
-                              }}
-                              className="h-7 text-xs"
-                            />
-                            {fk && (
-                              <div className="max-h-24 overflow-auto border rounded-md bg-background">
-                                {isLoadingFk && (
-                                  <div className="p-1 text-[10px] text-muted-foreground">Loading...</div>
-                                )}
-                                {!isLoadingFk && fkOptions?.options.map((option, idx) => (
-                                  <button
-                                    key={`${idx}:${option.label}`}
-                                    type="button"
-                                    className="w-full text-left px-2 py-1 text-[10px] hover:bg-muted"
-                                    onMouseDown={(event) => {
-                                      event.preventDefault();
-                                      setEditingValue(normalizeDisplay(option.value));
-                                    }}
-                                  >
-                                    {option.label}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className={draftValue !== undefined ? "text-amber-700 dark:text-amber-400" : isNull ? "italic text-muted-foreground/60" : ""}>
-                            {normalizeDisplay(effectiveValue)}
-                            {fk ? (
-                              <button
-                                type="button"
-                                className="ml-1 text-[10px] text-muted-foreground/60 underline-offset-2 hover:underline hover:text-muted-foreground"
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  onOpenRelatedTable?.(
-                                    fk.referenced_schema ?? table.schema,
-                                    fk.referenced_table,
+                      return (
+                        <TableCell
+                          key={`${rowKey}:${columnName}`}
+                          className={`font-mono align-middle truncate border-r border-border last:border-r-0 ${!colWidth ? "max-w-[280px]" : ""} ${isFocused ? "ring-2 ring-primary/40 ring-inset bg-primary/5" : ""}`}
+                          style={
+                            colWidth
+                              ? { width: colWidth, minWidth: colWidth }
+                              : undefined
+                          }
+                          title={normalizeDisplay(effectiveValue)}
+                          onDoubleClick={() =>
+                            beginEditExistingCell(rowKey, row, columnName)
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setFocusedCell({ rowKey, column: columnName });
+                          }}
+                        >
+                          {isEditing ? (
+                            <div className="relative">
+                              <span className="invisible block whitespace-nowrap">
+                                {normalizeDisplay(effectiveValue)}
+                              </span>
+                              <Input
+                                autoFocus
+                                value={editingValue}
+                                onChange={(event) => {
+                                  setEditingValue(event.target.value);
+                                  void loadFkOptions(
+                                    columnName,
+                                    event.target.value,
                                   );
                                 }}
-                              >
-                                ({fk.referenced_table}.{fk.referenced_column})
-                              </button>
-                            ) : null}
-                          </span>
-                        )}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
+                                onBlur={() => persistEditing(row)}
+                                onFocus={(event) => {
+                                  if (!suppressInlineEditorMouseUpRef.current)
+                                    return;
+                                  event.currentTarget.select();
+                                }}
+                                onMouseUp={(event) => {
+                                  if (!suppressInlineEditorMouseUpRef.current)
+                                    return;
+                                  event.preventDefault();
+                                  suppressInlineEditorMouseUpRef.current = false;
+                                }}
+                                onKeyDown={(event) => {
+                                  keepCaretNavigationInsideInlineInput(event);
+                                  if (event.key === "Enter") {
+                                    event.preventDefault();
+                                    persistEditing(row);
+                                    // Advance focus to next cell after saving
+                                    const cellIdx = allNavigableCells.findIndex(
+                                      (c) =>
+                                        c.rowKey === rowKey &&
+                                        c.column === columnName,
+                                    );
+                                    const next =
+                                      cellIdx >= 0 &&
+                                      cellIdx < allNavigableCells.length - 1
+                                        ? allNavigableCells[cellIdx + 1]
+                                        : null;
+                                    if (
+                                      next &&
+                                      effectiveRowsRef.current.some(
+                                        (r) => r.rowKey === next.rowKey,
+                                      )
+                                    ) {
+                                      setFocusedCell(next);
+                                    }
+                                  }
+                                  if (event.key === "Escape") cancelEditing();
+                                }}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                className="absolute inset-0 h-auto min-h-0 w-full rounded-none border-0 bg-transparent px-0 py-0 font-mono !text-xs leading-4 md:!text-xs shadow-none focus-visible:ring-0"
+                              />
+                              {fk && (
+                                <div className="absolute left-0 top-full z-30 mt-1 max-h-24 min-w-[220px] overflow-auto rounded-md border bg-background shadow-lg">
+                                  {isLoadingFk && (
+                                    <div className="p-1 text-[10px] text-muted-foreground">
+                                      Loading...
+                                    </div>
+                                  )}
+                                  {!isLoadingFk &&
+                                    fkOptions?.options.map((option, idx) => (
+                                      <button
+                                        key={`${idx}:${option.label}`}
+                                        type="button"
+                                        className="w-full text-left px-2 py-1 text-[10px] hover:bg-muted"
+                                        onMouseDown={(event) => {
+                                          event.preventDefault();
+                                          setEditingValue(
+                                            normalizeDisplay(option.value),
+                                          );
+                                        }}
+                                      >
+                                        {option.label}
+                                      </button>
+                                    ))}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span
+                              className={
+                                draftValue !== undefined
+                                  ? "text-amber-700 dark:text-amber-400"
+                                  : isNull
+                                    ? "italic text-muted-foreground/60"
+                                    : ""
+                              }
+                            >
+                              {normalizeDisplay(effectiveValue)}
+                              {fk ? (
+                                <button
+                                  type="button"
+                                  className="ml-1 text-[10px] text-muted-foreground/60 underline-offset-2 hover:underline hover:text-muted-foreground"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    onOpenRelatedTable?.(
+                                      fk.referenced_schema ?? table.schema,
+                                      fk.referenced_table,
+                                    );
+                                  }}
+                                >
+                                  ({fk.referenced_table}.{fk.referenced_column})
+                                </button>
+                              ) : null}
+                            </span>
+                          )}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
                 );
               })}
 
               {effectiveRows.length === 0 && draftInserts.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={Math.max(visibleColumns.length + 1, 1)} className="text-center py-8 text-muted-foreground/70 border-r-0">
+                  <TableCell
+                    colSpan={Math.max(visibleColumns.length + 1, 1)}
+                    className="text-center py-8 text-muted-foreground/70 border-r-0"
+                  >
                     No rows found on this page.
                   </TableCell>
                 </TableRow>
@@ -1090,7 +1414,9 @@ export function TableDataEditor({
           >
             <ChevronLeft className="h-3.5 w-3.5" />
           </Button>
-          <span className="text-xs text-muted-foreground">Page {page + 1} / {totalPages}</span>
+          <span className="text-xs text-muted-foreground">
+            Page {page + 1} / {totalPages}
+          </span>
           <Button
             variant="outline"
             size="icon-sm"
@@ -1099,7 +1425,9 @@ export function TableDataEditor({
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </Button>
-          <span className="text-xs text-muted-foreground ml-2">Rows per page</span>
+          <span className="text-xs text-muted-foreground ml-2">
+            Rows per page
+          </span>
           {[25, 50, 100].map((size) => (
             <Button
               key={size}
@@ -1116,23 +1444,42 @@ export function TableDataEditor({
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={discardDrafts} disabled={!hasDraftChanges || isSaving}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={discardDrafts}
+            disabled={!hasDraftChanges || isSaving}
+          >
             <Undo2 className="h-3.5 w-3.5" />
             Discard
           </Button>
-          <Button variant="default" size="sm" onClick={() => void saveAllChanges()} disabled={!hasDraftChanges || isSaving}>
-            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => void saveAllChanges()}
+            disabled={!hasDraftChanges || isSaving}
+          >
+            {isSaving ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
             Save Changes
           </Button>
         </div>
       </div>
 
-      <AlertDialog open={pendingBatchDelete} onOpenChange={setPendingBatchDelete}>
+      <AlertDialog
+        open={pendingBatchDelete}
+        onOpenChange={setPendingBatchDelete}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Confirm batch delete</AlertDialogTitle>
             <AlertDialogDescription>
-              This will stage deletion of <strong>{selectedRowKeys.size} rows</strong>. Changes are persisted only when you click <strong>Save Changes</strong>.
+              This will stage deletion of{" "}
+              <strong>{selectedRowKeys.size} rows</strong>. Changes are
+              persisted only when you click <strong>Save Changes</strong>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-2">
@@ -1169,7 +1516,9 @@ export function TableDataEditor({
 
           <div className="space-y-2">
             <p className="text-xs text-muted-foreground">SQL preview</p>
-            <pre className="text-[11px] bg-muted rounded-md p-2 overflow-auto">{truncateSqlPreview}</pre>
+            <pre className="text-[11px] bg-muted rounded-md p-2 overflow-auto">
+              {truncateSqlPreview}
+            </pre>
             <Input
               value={confirmText}
               onChange={(event) => setConfirmText(event.target.value)}

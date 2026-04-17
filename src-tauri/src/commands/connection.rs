@@ -3,16 +3,16 @@ use crate::models::connection::{Connection, SslMode};
 use crate::store;
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgPoolOptions;
-use sqlx::PgPool;
 use sqlx::Column;
+use sqlx::PgPool;
 use sqlx::Row;
 use sqlx::TypeInfo;
 use sqlx::ValueRef;
+use std::collections::HashMap;
 use tauri::AppHandle;
 use tauri::State;
 use tokio::sync::Mutex;
 use uuid::Uuid;
-use std::collections::HashMap;
 
 /// Metadados de uma coluna do resultado da query.
 #[derive(Debug, Serialize)]
@@ -235,12 +235,26 @@ fn value_to_text(value: &serde_json::Value) -> String {
   match value {
     serde_json::Value::Null => "NULL".to_string(),
     serde_json::Value::Bool(v) => {
-      if *v { "TRUE".to_string() } else { "FALSE".to_string() }
+      if *v {
+        "TRUE".to_string()
+      } else {
+        "FALSE".to_string()
+      }
     }
     serde_json::Value::Number(v) => v.to_string(),
     serde_json::Value::String(v) => format!("'{}'", v.replace('\'', "''")),
-    serde_json::Value::Array(v) => format!("'{}'::jsonb", serde_json::Value::Array(v.clone()).to_string().replace('\'', "''")),
-    serde_json::Value::Object(v) => format!("'{}'::jsonb", serde_json::Value::Object(v.clone()).to_string().replace('\'', "''")),
+    serde_json::Value::Array(v) => format!(
+      "'{}'::jsonb",
+      serde_json::Value::Array(v.clone())
+        .to_string()
+        .replace('\'', "''")
+    ),
+    serde_json::Value::Object(v) => format!(
+      "'{}'::jsonb",
+      serde_json::Value::Object(v.clone())
+        .to_string()
+        .replace('\'', "''")
+    ),
   }
 }
 
@@ -280,7 +294,11 @@ fn typed_value_literal(value: &serde_json::Value, type_name: &str) -> String {
 
   if normalized.contains("bool") {
     if let Some(v) = value.as_bool() {
-      return if v { "TRUE".to_string() } else { "FALSE".to_string() };
+      return if v {
+        "TRUE".to_string()
+      } else {
+        "FALSE".to_string()
+      };
     }
   }
 
@@ -295,7 +313,9 @@ fn ensure_column_exists(context: &TableContext, column: &str) -> Result<(), AppE
   if context.column_type_map.contains_key(column) {
     Ok(())
   } else {
-    Err(AppError::from(format!("VALIDATION_ERROR: Unknown column `{column}`")))
+    Err(AppError::from(format!(
+      "VALIDATION_ERROR: Unknown column `{column}`"
+    )))
   }
 }
 
@@ -402,7 +422,9 @@ async fn load_table_context(
     .map(|row| SchemaForeignKey {
       name: row.try_get("constraint_name").unwrap_or_default(),
       column_name: row.try_get("column_name").unwrap_or_default(),
-      referenced_schema: row.try_get("referenced_schema").unwrap_or_else(|_| schema.to_string()),
+      referenced_schema: row
+        .try_get("referenced_schema")
+        .unwrap_or_else(|_| schema.to_string()),
       referenced_table: row.try_get("referenced_table").unwrap_or_default(),
       referenced_column: row.try_get("referenced_column").unwrap_or_default(),
     })
@@ -462,19 +484,19 @@ fn decode_row_value(
 
   if normalized.contains("timestamp") {
     if normalized.contains("with time zone") || normalized.contains("timestamptz") {
-      return Ok(serde_json::json!(
-        row.try_get::<chrono::DateTime<chrono::Utc>, _>(index)?.to_rfc3339()
-      ));
+      return Ok(serde_json::json!(row
+        .try_get::<chrono::DateTime<chrono::Utc>, _>(index)?
+        .to_rfc3339()));
     }
-    return Ok(serde_json::json!(
-      row.try_get::<chrono::NaiveDateTime, _>(index)?.to_string()
-    ));
+    return Ok(serde_json::json!(row
+      .try_get::<chrono::NaiveDateTime, _>(index)?
+      .to_string()));
   }
 
   if normalized == "date" {
-    return Ok(serde_json::json!(
-      row.try_get::<chrono::NaiveDate, _>(index)?.to_string()
-    ));
+    return Ok(serde_json::json!(row
+      .try_get::<chrono::NaiveDate, _>(index)?
+      .to_string()));
   }
 
   if normalized.contains("time") && !normalized.contains("timestamp") {
@@ -487,7 +509,9 @@ fn decode_row_value(
   }
 
   if normalized.contains("uuid") {
-    return Ok(serde_json::json!(row.try_get::<uuid::Uuid, _>(index)?.to_string()));
+    return Ok(serde_json::json!(row
+      .try_get::<uuid::Uuid, _>(index)?
+      .to_string()));
   }
 
   if normalized == "bytea" {
@@ -706,7 +730,7 @@ pub async fn get_schema_command(
     "SELECT schema_name FROM information_schema.schemata
      WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
      AND schema_name NOT LIKE 'pg_%'
-     ORDER BY schema_name"
+     ORDER BY schema_name",
   )
   .fetch_all(&pool)
   .await?;
@@ -718,7 +742,7 @@ pub async fn get_schema_command(
      WHERE table_type = 'BASE TABLE'
      AND table_schema NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
      AND table_schema NOT LIKE 'pg_%'
-     ORDER BY table_schema, table_name"
+     ORDER BY table_schema, table_name",
   )
   .fetch_all(&pool)
   .await?;
@@ -734,7 +758,7 @@ pub async fn get_schema_command(
       "SELECT column_name, data_type, is_nullable, column_default
        FROM information_schema.columns
        WHERE table_schema = $1 AND table_name = $2
-       ORDER BY ordinal_position"
+       ORDER BY ordinal_position",
     )
     .bind(&schema)
     .bind(&table_name)
@@ -764,7 +788,7 @@ pub async fn get_schema_command(
        JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
        WHERE t.relname = $1
        AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2)
-       GROUP BY i.relname, ix.indisunique, ix.indisprimary"
+       GROUP BY i.relname, ix.indisunique, ix.indisprimary",
     )
     .bind(&table_name)
     .bind(&schema)
@@ -798,7 +822,7 @@ pub async fn get_schema_command(
          ON tc.constraint_name = ccu.constraint_name
        WHERE tc.constraint_type = 'FOREIGN KEY'
        AND tc.table_schema = $1
-       AND tc.table_name = $2"
+       AND tc.table_name = $2",
     )
     .bind(&schema)
     .bind(&table_name)
@@ -811,7 +835,9 @@ pub async fn get_schema_command(
       foreign_keys.push(SchemaForeignKey {
         name: fk_row.try_get("constraint_name")?,
         column_name: fk_row.try_get("column_name")?,
-        referenced_schema: fk_row.try_get("referenced_schema").unwrap_or_else(|_| schema.clone()),
+        referenced_schema: fk_row
+          .try_get("referenced_schema")
+          .unwrap_or_else(|_| schema.clone()),
         referenced_table: fk_row.try_get("referenced_table")?,
         referenced_column: fk_row.try_get("referenced_column")?,
       });
@@ -868,7 +894,9 @@ pub async fn get_schema_command(
       .map(|row| SchemaPolicy {
         name: row.try_get("name").unwrap_or_default(),
         kind: row.try_get("kind").unwrap_or_else(|_| "ALL".to_string()),
-        roles: row.try_get("roles").unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
+        roles: row
+          .try_get("roles")
+          .unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
         using_expr: row.try_get("using_expr").ok(),
         with_check_expr: row.try_get("with_check_expr").ok(),
       })
@@ -918,9 +946,33 @@ pub async fn table_list_rows(
       let expr = match op.as_str() {
         "eq" => format!("{col} = {value_literal}"),
         "neq" => format!("{col} <> {value_literal}"),
-        "contains" => format!("{col}::text ILIKE '%{}%'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
-        "starts_with" => format!("{col}::text ILIKE '{}%'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
-        "ends_with" => format!("{col}::text ILIKE '%{}'", filter.value.as_ref().and_then(serde_json::Value::as_str).unwrap_or("").replace('\'', "''")),
+        "contains" => format!(
+          "{col}::text ILIKE '%{}%'",
+          filter
+            .value
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .replace('\'', "''")
+        ),
+        "starts_with" => format!(
+          "{col}::text ILIKE '{}%'",
+          filter
+            .value
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .replace('\'', "''")
+        ),
+        "ends_with" => format!(
+          "{col}::text ILIKE '%{}'",
+          filter
+            .value
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .replace('\'', "''")
+        ),
         "gt" => format!("{col} > {value_literal}"),
         "gte" => format!("{col} >= {value_literal}"),
         "lt" => format!("{col} < {value_literal}"),
@@ -977,23 +1029,33 @@ pub async fn table_list_rows(
   let columns_sql = context
     .columns
     .iter()
-    .map(|(name, _)| quote_identifier(name))
+    .map(|(name, data_type)| {
+      let col = quote_identifier(name);
+      if data_type.eq_ignore_ascii_case("USER-DEFINED") {
+        // Enum/custom Postgres types can fail dynamic decode in sqlx.
+        // Cast to text in the SELECT so the UI can always render safely.
+        format!("{col}::text AS {col}")
+      } else {
+        col
+      }
+    })
     .collect::<Vec<_>>()
     .join(", ");
 
   let table_sql = quote_qualified_table(&input.table_ref.schema, &input.table_ref.table);
   let offset = input.page.saturating_mul(input.page_size);
+  let fetch_limit = input.page_size.saturating_add(1);
 
   let data_sql = format!(
     "SELECT {columns_sql} FROM {table_sql}{where_sql}{sort_sql} LIMIT {} OFFSET {offset}",
-    input.page_size
+    fetch_limit
   );
 
-  let count_sql = format!("SELECT COUNT(*) as total FROM {table_sql}{where_sql}");
-
-  let rows = sqlx::query(&data_sql).fetch_all(&pool).await?;
-  let count_row = sqlx::query(&count_sql).fetch_one(&pool).await?;
-  let total_estimate: i64 = count_row.try_get("total")?;
+  let mut rows = sqlx::query(&data_sql).fetch_all(&pool).await?;
+  let has_more = rows.len() > input.page_size;
+  if has_more {
+    rows.truncate(input.page_size);
+  }
 
   let columns = context
     .columns
@@ -1014,6 +1076,15 @@ pub async fn table_list_rows(
     parsed_rows.push(item);
   }
 
+  let total_estimate = if has_more {
+    input.page.saturating_add(2).saturating_mul(input.page_size)
+  } else {
+    input
+      .page
+      .saturating_mul(input.page_size)
+      .saturating_add(parsed_rows.len())
+  };
+
   Ok(TableRowsResponse {
     columns,
     rows: parsed_rows,
@@ -1023,7 +1094,7 @@ pub async fn table_list_rows(
       page: input.page,
       page_size: input.page_size,
     },
-    total_estimate: usize::try_from(total_estimate).unwrap_or(0),
+    total_estimate,
   })
 }
 
@@ -1059,7 +1130,10 @@ pub async fn table_save_changes(
             .get(*column)
             .cloned()
             .unwrap_or_else(|| "text".to_string());
-          typed_value_literal(insert.get(*column).unwrap_or(&serde_json::Value::Null), &type_name)
+          typed_value_literal(
+            insert.get(*column).unwrap_or(&serde_json::Value::Null),
+            &type_name,
+          )
         })
         .collect::<Vec<_>>()
         .join(", ");
@@ -1071,7 +1145,9 @@ pub async fn table_save_changes(
 
   for update in &input.updates {
     if context.primary_key.is_empty() {
-      return Err(AppError::from("VALIDATION_ERROR: Cannot update rows on tables without primary key"));
+      return Err(AppError::from(
+        "VALIDATION_ERROR: Cannot update rows on tables without primary key",
+      ));
     }
     for pk in &context.primary_key {
       if !update.primary_key.contains_key(pk) {
@@ -1131,7 +1207,9 @@ pub async fn table_save_changes(
 
   for delete in &input.deletes {
     if context.primary_key.is_empty() {
-      return Err(AppError::from("VALIDATION_ERROR: Cannot delete rows on tables without primary key"));
+      return Err(AppError::from(
+        "VALIDATION_ERROR: Cannot delete rows on tables without primary key",
+      ));
     }
     for pk in &context.primary_key {
       if !delete.primary_key.contains_key(pk) {
@@ -1201,7 +1279,12 @@ pub async fn table_fk_lookup(
     .foreign_keys
     .iter()
     .find(|item| item.column_name == input.column)
-    .ok_or_else(|| AppError::from(format!("VALIDATION_ERROR: Column `{}` is not a foreign key", input.column)))?;
+    .ok_or_else(|| {
+      AppError::from(format!(
+        "VALIDATION_ERROR: Column `{}` is not a foreign key",
+        input.column
+      ))
+    })?;
 
   let lookup_rows = sqlx::query(
     "SELECT column_name

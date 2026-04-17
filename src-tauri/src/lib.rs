@@ -35,8 +35,7 @@ pub fn run() -> Result<(), tauri::Error> {
 
       #[cfg(target_os = "windows")]
       {
-        apply_blur(&window, Some((18, 18, 18, 125)))
-          .expect("Failed to apply blur");
+        apply_blur(&window, Some((18, 18, 18, 125))).expect("Failed to apply blur");
       }
 
       Ok(())

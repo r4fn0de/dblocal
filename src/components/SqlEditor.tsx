@@ -387,7 +387,7 @@ export function SqlEditor({
         className={`h-full min-h-0 grid ${showWorkspaceSidebar ? "grid-cols-[260px_1fr]" : "grid-cols-1"}`}
       >
         {showWorkspaceSidebar && (
-          <aside className="border-r min-h-0 flex flex-col">
+          <aside className="min-h-0 flex flex-col">
             <div className="p-4 border-b space-y-3">
               <div>
                 <p className="text-lg font-semibold">SQL Editor</p>

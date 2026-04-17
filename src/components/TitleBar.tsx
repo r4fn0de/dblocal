@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Button } from "@/components/ui/button";
-import { Check, ChevronDown, Database, Minus, Square, X } from "lucide-react";
+import { Check, ChevronDown, Database, Loader2, Minus, Square, X } from "lucide-react";
 import { useMatches, useNavigate } from "@tanstack/react-router";
 import { useConnections } from "@/hooks/useConnections";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -32,7 +32,7 @@ export function TitleBar() {
   > | null>(null);
   const matches = useMatches();
   const navigate = useNavigate();
-  const { connections } = useConnections();
+  const { connections, isLoading: isLoadingConnections } = useConnections();
 
   // Get current route path reactively
   const currentPath = matches[matches.length - 1]?.pathname || "";
@@ -42,8 +42,10 @@ export function TitleBar() {
   const connectionName = useMemo(() => {
     if (!connectionId) return null;
     const conn = connections.find((c) => c.id === connectionId);
+    // Don't fall back to ID while connections are still loading
+    if (!conn && isLoadingConnections) return null;
     return conn?.name || connectionId.slice(0, 8);
-  }, [connectionId, connections]);
+  }, [connectionId, connections, isLoadingConnections]);
 
   useEffect(() => {
     // Detect platform
@@ -108,7 +110,7 @@ export function TitleBar() {
                   <BreadcrumbItem>
                     <DropdownMenu>
                       <DropdownMenuTrigger className="flex items-center gap-1 font-medium max-w-[120px] truncate focus:outline-none">
-                        {connectionName}
+                        {connectionName ?? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
                         <ChevronDown className="h-3 w-3 text-muted-foreground" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="start">
@@ -183,7 +185,7 @@ export function TitleBar() {
                 <DropdownMenu>
                   <DropdownMenuTrigger className="flex items-center gap-1 font-medium max-w-[120px] truncate focus:outline-none">
                     <Database className="h-3 w-3 text-primary" />
-                    {connectionName}
+                    {connectionName ?? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />}
                     <ChevronDown className="h-3 w-3 text-muted-foreground" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">

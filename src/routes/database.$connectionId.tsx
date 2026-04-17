@@ -113,20 +113,27 @@ function DatabaseConnectionPageContent() {
       try {
         const result = await getSchema(selectedConnection.id);
         setSchema(result);
-        // Auto-select first table when schema loads
-        const defaultSchema = result.schemas.includes("public")
-          ? "public"
-          : result.schemas[0];
-        if (defaultSchema) {
-          const tablesInSchema = result.tables
-            .filter((t) => t.schema === defaultSchema)
-            .sort((a, b) => a.name.localeCompare(b.name));
-          if (tablesInSchema.length > 0) {
-            setSelectedTableKey(
-              `${tablesInSchema[0].schema}.${tablesInSchema[0].name}`,
-            );
+        setSelectedTableKey((current) => {
+          if (
+            current &&
+            result.tables.some(
+              (table) => `${table.schema}.${table.name}` === current,
+            )
+          ) {
+            return current;
           }
-        }
+
+          const defaultSchema = result.schemas.includes("public")
+            ? "public"
+            : result.schemas[0];
+          if (!defaultSchema) return null;
+
+          const firstTable = result.tables
+            .filter((table) => table.schema === defaultSchema)
+            .sort((a, b) => a.name.localeCompare(b.name))[0];
+
+          return firstTable ? `${firstTable.schema}.${firstTable.name}` : null;
+        });
       } catch (err) {
         setSchemaError(
           err instanceof Error ? err.message : "Failed to load tables",
@@ -405,7 +412,14 @@ function DatabaseConnectionPageContent() {
                 onValueChange={(value) => {
                   if (value) {
                     setSelectedSchema(value);
-                    setSelectedTableKey(null);
+                    const firstTable = schema.tables
+                      .filter((table) => table.schema === value)
+                      .sort((a, b) => a.name.localeCompare(b.name))[0];
+                    setSelectedTableKey(
+                      firstTable
+                        ? `${firstTable.schema}.${firstTable.name}`
+                        : null,
+                    );
                     try {
                       localStorage.setItem(`schema:${connectionId}`, value);
                     } catch {}
@@ -471,14 +485,14 @@ function DatabaseConnectionPageContent() {
                     <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                     <span className="flex-1 truncate">{table.name}</span>
                     <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="inline-flex shrink-0">
-                          {table.has_rls ? (
-                            <Lock className="h-3 w-3 text-cyan-500" />
-                          ) : (
-                            <LockOpen className="h-3 w-3 text-muted-foreground/30" />
-                          )}
-                        </span>
+                      <TooltipTrigger
+                        render={<span className="inline-flex shrink-0" />}
+                      >
+                        {table.has_rls ? (
+                          <Lock className="h-3 w-3 text-cyan-500" />
+                        ) : (
+                          <LockOpen className="h-3 w-3 text-muted-foreground/30" />
+                        )}
                       </TooltipTrigger>
                       <TooltipContent side="top">
                         {table.has_rls ? "RLS enabled" : "RLS disabled"}
