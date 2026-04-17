@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { SchemaBrowser } from "@/components/SchemaBrowser";
 import { SqlEditor } from "@/components/SqlEditor";
 import { useConnections } from "@/hooks/useConnections";
-import type { DatabaseSchema } from "@/lib/types";
 
 export function QueryPage() {
   const { connectionId: preselectedConnectionId } = Route.useSearch();
@@ -22,55 +22,32 @@ export function QueryPage() {
     return hasConnection ? preselectedConnectionId : null;
   }, [connections, preselectedConnectionId, selectedConnection]);
 
-  // Schema browser state
-  const [schema, setSchema] = useState<DatabaseSchema | null>(null);
-  const [isLoadingSchema, setIsLoadingSchema] = useState(false);
-  const [schemaError, setSchemaError] = useState<string | null>(null);
+  // Schema via TanStack Query — cache compartilhado com a página de tabelas,
+  // evitando recarregar ao navegar entre rotas.
+  const {
+    data: schema = null,
+    isLoading: isLoadingSchema,
+    error: schemaQueryError,
+    refetch: refetchSchema,
+  } = useQuery({
+    queryKey: ["schema", effectiveSelectedConnection],
+    queryFn: () => {
+      if (!effectiveSelectedConnection)
+        throw new Error("No connection selected");
+      return getSchema(effectiveSelectedConnection);
+    },
+    enabled: Boolean(effectiveSelectedConnection),
+  });
 
-  // Load schema when connection changes
-  useEffect(() => {
-    if (!effectiveSelectedConnection) {
-      setSchema(null);
-      return;
-    }
-
-    const loadSchema = async () => {
-      setIsLoadingSchema(true);
-      setSchemaError(null);
-      try {
-        const result = await getSchema(effectiveSelectedConnection);
-        setSchema(result);
-      } catch (err) {
-        setSchemaError(
-          err instanceof Error ? err.message : "Failed to load schema",
-        );
-      } finally {
-        setIsLoadingSchema(false);
-      }
-    };
-
-    loadSchema().catch((err) => {
-      setSchemaError(
-        err instanceof Error ? err.message : "Failed to load schema",
-      );
-      setIsLoadingSchema(false);
-    });
-  }, [effectiveSelectedConnection, getSchema]);
+  const schemaError = schemaQueryError
+    ? schemaQueryError instanceof Error
+      ? schemaQueryError.message
+      : "Failed to load schema"
+    : null;
 
   const handleRefreshSchema = async () => {
     if (!effectiveSelectedConnection) return;
-    setIsLoadingSchema(true);
-    setSchemaError(null);
-    try {
-      const result = await getSchema(effectiveSelectedConnection);
-      setSchema(result);
-    } catch (err) {
-      setSchemaError(
-        err instanceof Error ? err.message : "Failed to load schema",
-      );
-    } finally {
-      setIsLoadingSchema(false);
-    }
+    await refetchSchema();
   };
 
   return (

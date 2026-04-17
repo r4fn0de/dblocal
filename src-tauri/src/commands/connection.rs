@@ -717,6 +717,9 @@ pub async fn execute_query(
 }
 
 /// Busca o schema completo do banco de dados (tabelas, colunas, índices, FKs).
+///
+/// Otimização: em vez de N+1 queries (5 por tabela), executa 6 queries agregadas
+/// em paralelo com `tokio::try_join!` e agrupa os resultados em memória.
 #[tauri::command]
 pub async fn get_schema_command(
   app: AppHandle,
@@ -725,191 +728,204 @@ pub async fn get_schema_command(
 ) -> Result<DatabaseSchema, AppError> {
   let pool = get_or_create_pool(&app, &state, &connection_id).await?;
 
-  // Lista schemas (excluindo system schemas)
-  let schemas: Vec<String> = sqlx::query_scalar(
+  type TableKey = (String, String);
+
+  let schemas_fut = sqlx::query_scalar::<_, String>(
     "SELECT schema_name FROM information_schema.schemata
      WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
      AND schema_name NOT LIKE 'pg_%'
      ORDER BY schema_name",
   )
-  .fetch_all(&pool)
-  .await?;
+  .fetch_all(&pool);
 
-  // Lista tabelas com suas informações
-  let table_rows = sqlx::query(
-    "SELECT table_schema, table_name
-     FROM information_schema.tables
-     WHERE table_type = 'BASE TABLE'
-     AND table_schema NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-     AND table_schema NOT LIKE 'pg_%'
-     ORDER BY table_schema, table_name",
+  let tables_fut = sqlx::query(
+    "SELECT n.nspname AS schema_name, c.relname AS table_name, c.relrowsecurity AS has_rls
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'r'
+       AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND n.nspname NOT LIKE 'pg_%'
+     ORDER BY n.nspname, c.relname",
   )
-  .fetch_all(&pool)
-  .await?;
+  .fetch_all(&pool);
 
-  let mut tables = Vec::new();
+  // Colunas de TODAS as tabelas em uma única query
+  let columns_fut = sqlx::query(
+    "SELECT table_schema, table_name, column_name, data_type,
+            is_nullable, column_default, ordinal_position
+     FROM information_schema.columns
+     WHERE table_schema NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND table_schema NOT LIKE 'pg_%'
+     ORDER BY table_schema, table_name, ordinal_position",
+  )
+  .fetch_all(&pool);
 
+  // Índices de TODAS as tabelas em uma única query
+  let indexes_fut = sqlx::query(
+    "SELECT
+       n.nspname  AS schema_name,
+       t.relname  AS table_name,
+       i.relname  AS index_name,
+       ix.indisunique  AS is_unique,
+       ix.indisprimary AS is_primary,
+       array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS column_names
+     FROM pg_index ix
+     JOIN pg_class i ON i.oid = ix.indexrelid
+     JOIN pg_class t ON t.oid = ix.indrelid
+     JOIN pg_namespace n ON n.oid = t.relnamespace
+     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+     WHERE t.relkind = 'r'
+       AND n.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND n.nspname NOT LIKE 'pg_%'
+     GROUP BY n.nspname, t.relname, i.relname, ix.indisunique, ix.indisprimary
+     ORDER BY n.nspname, t.relname, i.relname",
+  )
+  .fetch_all(&pool);
+
+  // Foreign Keys de TODAS as tabelas em uma única query
+  let fks_fut = sqlx::query(
+    "SELECT
+       tc.table_schema,
+       tc.table_name,
+       tc.constraint_name,
+       kcu.column_name,
+       ccu.table_schema AS referenced_schema,
+       ccu.table_name  AS referenced_table,
+       ccu.column_name AS referenced_column
+     FROM information_schema.table_constraints tc
+     JOIN information_schema.key_column_usage kcu
+       ON tc.constraint_name = kcu.constraint_name
+      AND tc.table_schema = kcu.table_schema
+     JOIN information_schema.constraint_column_usage ccu
+       ON tc.constraint_name = ccu.constraint_name
+      AND tc.table_schema = ccu.table_schema
+     WHERE tc.constraint_type = 'FOREIGN KEY'
+       AND tc.table_schema NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND tc.table_schema NOT LIKE 'pg_%'",
+  )
+  .fetch_all(&pool);
+
+  // Políticas RLS de TODAS as tabelas em uma única query
+  let policies_fut = sqlx::query(
+    "SELECT
+       nsp.nspname AS schema_name,
+       cls.relname AS table_name,
+       pol.polname AS name,
+       CASE
+         WHEN pol.polcmd = 'r' THEN 'SELECT'
+         WHEN pol.polcmd = 'a' THEN 'INSERT'
+         WHEN pol.polcmd = 'w' THEN 'UPDATE'
+         WHEN pol.polcmd = 'd' THEN 'DELETE'
+         WHEN pol.polcmd = '*' THEN 'ALL'
+         ELSE pol.polcmd::text
+       END AS kind,
+       COALESCE(
+         array_agg(DISTINCT rol.rolname) FILTER (WHERE rol.rolname IS NOT NULL),
+         ARRAY['PUBLIC']::name[]
+       ) AS roles,
+       pg_get_expr(pol.polqual, pol.polrelid)       AS using_expr,
+       pg_get_expr(pol.polwithcheck, pol.polrelid)  AS with_check_expr
+     FROM pg_policy pol
+     JOIN pg_class cls ON cls.oid = pol.polrelid
+     JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
+     LEFT JOIN pg_roles rol ON rol.oid = ANY(pol.polroles)
+     WHERE nsp.nspname NOT IN ('pg_catalog','information_schema','pg_toast')
+       AND nsp.nspname NOT LIKE 'pg_%'
+     GROUP BY nsp.nspname, cls.relname, pol.polname, pol.polcmd, pol.polqual, pol.polwithcheck, pol.polrelid
+     ORDER BY nsp.nspname, cls.relname, pol.polname",
+  )
+  .fetch_all(&pool);
+
+  // Executa as 6 queries em paralelo
+  let (schemas, table_rows, column_rows, index_rows, fk_rows, policy_rows) = tokio::try_join!(
+    schemas_fut,
+    tables_fut,
+    columns_fut,
+    indexes_fut,
+    fks_fut,
+    policies_fut,
+  )?;
+
+  // Agrupa colunas por (schema, table)
+  let mut columns_by_table: HashMap<TableKey, Vec<SchemaColumn>> = HashMap::new();
+  for row in column_rows {
+    let schema: String = row.try_get("table_schema")?;
+    let table: String = row.try_get("table_name")?;
+    let col = SchemaColumn {
+      name: row.try_get("column_name")?,
+      data_type: row.try_get("data_type")?,
+      is_nullable: row.try_get::<String, _>("is_nullable")? == "YES",
+      column_default: row.try_get("column_default").ok(),
+    };
+    columns_by_table.entry((schema, table)).or_default().push(col);
+  }
+
+  // Agrupa índices por (schema, table)
+  let mut indexes_by_table: HashMap<TableKey, Vec<SchemaIndex>> = HashMap::new();
+  for row in index_rows {
+    let schema: String = row.try_get("schema_name")?;
+    let table: String = row.try_get("table_name")?;
+    let column_names: Vec<String> = row.try_get("column_names").unwrap_or_default();
+    let idx = SchemaIndex {
+      name: row.try_get("index_name")?,
+      is_unique: row.try_get("is_unique")?,
+      is_primary: row.try_get("is_primary")?,
+      column_names,
+    };
+    indexes_by_table.entry((schema, table)).or_default().push(idx);
+  }
+
+  // Agrupa FKs por (schema, table)
+  let mut fks_by_table: HashMap<TableKey, Vec<SchemaForeignKey>> = HashMap::new();
+  for row in fk_rows {
+    let schema: String = row.try_get("table_schema")?;
+    let table: String = row.try_get("table_name")?;
+    let referenced_schema: String = row
+      .try_get("referenced_schema")
+      .unwrap_or_else(|_| schema.clone());
+    let fk = SchemaForeignKey {
+      name: row.try_get("constraint_name")?,
+      column_name: row.try_get("column_name")?,
+      referenced_schema,
+      referenced_table: row.try_get("referenced_table")?,
+      referenced_column: row.try_get("referenced_column")?,
+    };
+    fks_by_table.entry((schema, table)).or_default().push(fk);
+  }
+
+  // Agrupa políticas RLS por (schema, table)
+  let mut policies_by_table: HashMap<TableKey, Vec<SchemaPolicy>> = HashMap::new();
+  for row in policy_rows {
+    let schema: String = row.try_get("schema_name")?;
+    let table: String = row.try_get("table_name")?;
+    let policy = SchemaPolicy {
+      name: row.try_get("name").unwrap_or_default(),
+      kind: row.try_get("kind").unwrap_or_else(|_| "ALL".to_string()),
+      roles: row
+        .try_get("roles")
+        .unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
+      using_expr: row.try_get("using_expr").ok(),
+      with_check_expr: row.try_get("with_check_expr").ok(),
+    };
+    policies_by_table.entry((schema, table)).or_default().push(policy);
+  }
+
+  // Monta as tabelas finais consultando os HashMaps
+  let mut tables = Vec::with_capacity(table_rows.len());
   for table_row in table_rows {
-    let schema: String = table_row.try_get("table_schema")?;
+    let schema: String = table_row.try_get("schema_name")?;
     let table_name: String = table_row.try_get("table_name")?;
-
-    // Busca colunas da tabela
-    let column_rows = sqlx::query(
-      "SELECT column_name, data_type, is_nullable, column_default
-       FROM information_schema.columns
-       WHERE table_schema = $1 AND table_name = $2
-       ORDER BY ordinal_position",
-    )
-    .bind(&schema)
-    .bind(&table_name)
-    .fetch_all(&pool)
-    .await?;
-
-    let mut columns = Vec::new();
-    for col_row in column_rows {
-      columns.push(SchemaColumn {
-        name: col_row.try_get("column_name")?,
-        data_type: col_row.try_get("data_type")?,
-        is_nullable: col_row.try_get::<String, _>("is_nullable")? == "YES",
-        column_default: col_row.try_get("column_default").ok(),
-      });
-    }
-
-    // Busca índices
-    let index_rows = sqlx::query(
-      "SELECT
-        i.relname as index_name,
-        ix.indisunique as is_unique,
-        ix.indisprimary as is_primary,
-        array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) as column_names
-       FROM pg_index ix
-       JOIN pg_class i ON i.oid = ix.indexrelid
-       JOIN pg_class t ON t.oid = ix.indrelid
-       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
-       WHERE t.relname = $1
-       AND t.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2)
-       GROUP BY i.relname, ix.indisunique, ix.indisprimary",
-    )
-    .bind(&table_name)
-    .bind(&schema)
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
-
-    let mut indexes = Vec::new();
-    for idx_row in index_rows {
-      let col_names: Vec<String> = idx_row.try_get("column_names")?;
-      indexes.push(SchemaIndex {
-        name: idx_row.try_get("index_name")?,
-        is_unique: idx_row.try_get("is_unique")?,
-        is_primary: idx_row.try_get("is_primary")?,
-        column_names: col_names,
-      });
-    }
-
-    // Busca foreign keys
-    let fk_rows = sqlx::query(
-      "SELECT
-        tc.constraint_name,
-        kcu.column_name,
-        ccu.table_schema AS referenced_schema,
-        ccu.table_name AS referenced_table,
-        ccu.column_name AS referenced_column
-       FROM information_schema.table_constraints tc
-       JOIN information_schema.key_column_usage kcu
-         ON tc.constraint_name = kcu.constraint_name
-       JOIN information_schema.constraint_column_usage ccu
-         ON tc.constraint_name = ccu.constraint_name
-       WHERE tc.constraint_type = 'FOREIGN KEY'
-       AND tc.table_schema = $1
-       AND tc.table_name = $2",
-    )
-    .bind(&schema)
-    .bind(&table_name)
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
-
-    let mut foreign_keys = Vec::new();
-    for fk_row in fk_rows {
-      foreign_keys.push(SchemaForeignKey {
-        name: fk_row.try_get("constraint_name")?,
-        column_name: fk_row.try_get("column_name")?,
-        referenced_schema: fk_row
-          .try_get("referenced_schema")
-          .unwrap_or_else(|_| schema.clone()),
-        referenced_table: fk_row.try_get("referenced_table")?,
-        referenced_column: fk_row.try_get("referenced_column")?,
-      });
-    }
-
-    // Busca RLS (Row Level Security) status e políticas
-    let rls_row = sqlx::query(
-      "SELECT relrowsecurity FROM pg_class WHERE relname = $1 AND relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2)",
-    )
-    .bind(&table_name)
-    .bind(&schema)
-    .fetch_optional(&pool)
-    .await?;
-
-    let has_rls = rls_row
-      .as_ref()
-      .and_then(|row| row.try_get::<bool, _>("relrowsecurity").ok())
-      .unwrap_or(false);
-
-    let policy_rows = sqlx::query(
-      "SELECT
-        pol.polname AS name,
-        CASE
-          WHEN pol.polcmd = 'r' THEN 'SELECT'
-          WHEN pol.polcmd = 'a' THEN 'INSERT'
-          WHEN pol.polcmd = 'w' THEN 'UPDATE'
-          WHEN pol.polcmd = 'd' THEN 'DELETE'
-          WHEN pol.polcmd = '*' THEN 'ALL'
-          ELSE pol.polcmd
-        END AS kind,
-        COALESCE(
-          array_agg(DISTINCT rol.rolname) FILTER (WHERE rol.rolname IS NOT NULL),
-          ARRAY['PUBLIC']::name[]
-        ) AS roles,
-        pg_get_expr(pol.polqual, pol.polrelid) AS using_expr,
-        pg_get_expr(pol.polwithcheck, pol.polrelid) AS with_check_expr
-       FROM pg_policy pol
-       JOIN pg_class cls ON cls.oid = pol.polrelid
-       JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
-       LEFT JOIN pg_roles rol ON rol.oid = ANY(pol.polroles)
-       WHERE cls.relname = $1
-       AND nsp.nspname = $2
-       GROUP BY pol.polname, pol.polcmd, pol.polqual, pol.polwithcheck, pol.polrelid
-       ORDER BY pol.polname",
-    )
-    .bind(&table_name)
-    .bind(&schema)
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
-
-    let rls_policies = policy_rows
-      .into_iter()
-      .map(|row| SchemaPolicy {
-        name: row.try_get("name").unwrap_or_default(),
-        kind: row.try_get("kind").unwrap_or_else(|_| "ALL".to_string()),
-        roles: row
-          .try_get("roles")
-          .unwrap_or_else(|_| vec!["PUBLIC".to_string()]),
-        using_expr: row.try_get("using_expr").ok(),
-        with_check_expr: row.try_get("with_check_expr").ok(),
-      })
-      .collect::<Vec<_>>();
+    let has_rls: bool = table_row.try_get("has_rls").unwrap_or(false);
+    let key = (schema.clone(), table_name.clone());
 
     tables.push(SchemaTable {
       name: table_name,
       schema,
-      columns,
-      indexes,
-      foreign_keys,
+      columns: columns_by_table.remove(&key).unwrap_or_default(),
+      indexes: indexes_by_table.remove(&key).unwrap_or_default(),
+      foreign_keys: fks_by_table.remove(&key).unwrap_or_default(),
       has_rls,
-      rls_policies,
+      rls_policies: policies_by_table.remove(&key).unwrap_or_default(),
     });
   }
 

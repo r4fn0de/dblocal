@@ -5,6 +5,8 @@ import {
   Scripts,
   useRouter,
 } from "@tanstack/react-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -34,22 +36,38 @@ function AnimatedOutlet() {
 }
 
 export const RootComponent: React.FC = () => {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 60_000,
+            gcTime: 5 * 60_000,
+            refetchOnWindowFocus: false,
+            retry: 1,
+          },
+        },
+      }),
+  );
+
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body className="antialiased">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
-          <TooltipProvider>
-            {/* Custom TitleBar - System Aware */}
-            <TitleBar />
-            {/* Content area - adjusts based on platform */}
-            <div className="h-[calc(100vh-2rem)] overflow-auto relative">
-              <AnimatedOutlet />
-            </div>
-          </TooltipProvider>
-        </ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+            <TooltipProvider>
+              {/* Custom TitleBar - System Aware */}
+              <TitleBar />
+              {/* Content area - adjusts based on platform */}
+              <div className="h-[calc(100vh-2rem)] overflow-auto relative">
+                <AnimatedOutlet />
+              </div>
+            </TooltipProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
         <Scripts />
       </body>
     </html>

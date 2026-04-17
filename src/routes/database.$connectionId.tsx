@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   Copy,
@@ -30,12 +31,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
-import type {
-  Connection,
-  DatabaseSchema,
-  SqlHistoryEntry,
-  SqlSavedQuery,
-} from "@/lib/types";
+import type { Connection, SqlHistoryEntry, SqlSavedQuery } from "@/lib/types";
 
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
@@ -75,9 +71,6 @@ function DatabaseConnectionPageContent() {
   const [copyFeedback, setCopyFeedback] = useState<null | "copied" | "failed">(
     null,
   );
-  const [schema, setSchema] = useState<DatabaseSchema | null>(null);
-  const [isLoadingSchema, setIsLoadingSchema] = useState(false);
-  const [schemaError, setSchemaError] = useState<string | null>(null);
   const [selectedTableKey, setSelectedTableKey] = useState<string | null>(null);
   const [tableSearch, setTableSearch] = useState("");
   const [selectedSchema, setSelectedSchema] = useState<string | null>(() => {
@@ -104,52 +97,53 @@ function DatabaseConnectionPageContent() {
   const isTablesSection = activeSection === "tables";
   const isSqlEditorSection = activeSection === "sql-editor";
 
+  // Carrega o schema via TanStack Query — com cache de 60s, dedupe e
+  // sem refetch ao trocar de aba.
+  const {
+    data: schema = null,
+    isLoading: isLoadingSchema,
+    error: schemaQueryError,
+    refetch: refetchSchema,
+  } = useQuery({
+    queryKey: ["schema", selectedConnection?.id],
+    queryFn: () => {
+      if (!selectedConnection) throw new Error("No connection selected");
+      return getSchema(selectedConnection.id);
+    },
+    enabled: Boolean(selectedConnection && isTablesSection),
+  });
+
+  const schemaError = schemaQueryError
+    ? schemaQueryError instanceof Error
+      ? schemaQueryError.message
+      : "Failed to load tables"
+    : null;
+
+  // Quando o schema carrega, garante que há uma tabela selecionada válida.
   useEffect(() => {
-    if (!selectedConnection || !isTablesSection) return;
-
-    const loadSchema = async () => {
-      setIsLoadingSchema(true);
-      setSchemaError(null);
-      try {
-        const result = await getSchema(selectedConnection.id);
-        setSchema(result);
-        setSelectedTableKey((current) => {
-          if (
-            current &&
-            result.tables.some(
-              (table) => `${table.schema}.${table.name}` === current,
-            )
-          ) {
-            return current;
-          }
-
-          const defaultSchema = result.schemas.includes("public")
-            ? "public"
-            : result.schemas[0];
-          if (!defaultSchema) return null;
-
-          const firstTable = result.tables
-            .filter((table) => table.schema === defaultSchema)
-            .sort((a, b) => a.name.localeCompare(b.name))[0];
-
-          return firstTable ? `${firstTable.schema}.${firstTable.name}` : null;
-        });
-      } catch (err) {
-        setSchemaError(
-          err instanceof Error ? err.message : "Failed to load tables",
-        );
-      } finally {
-        setIsLoadingSchema(false);
+    if (!schema) return;
+    setSelectedTableKey((current) => {
+      if (
+        current &&
+        schema.tables.some(
+          (table) => `${table.schema}.${table.name}` === current,
+        )
+      ) {
+        return current;
       }
-    };
 
-    loadSchema().catch((err) => {
-      setSchemaError(
-        err instanceof Error ? err.message : "Failed to load tables",
-      );
-      setIsLoadingSchema(false);
+      const defaultSchema = schema.schemas.includes("public")
+        ? "public"
+        : schema.schemas[0];
+      if (!defaultSchema) return null;
+
+      const firstTable = schema.tables
+        .filter((table) => table.schema === defaultSchema)
+        .sort((a, b) => a.name.localeCompare(b.name))[0];
+
+      return firstTable ? `${firstTable.schema}.${firstTable.name}` : null;
     });
-  }, [getSchema, isTablesSection, selectedConnection]);
+  }, [schema]);
 
   // Set default schema when schema data loads (or restore persisted choice)
   useEffect(() => {
@@ -218,7 +212,11 @@ function DatabaseConnectionPageContent() {
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    await refetch().finally(() => setIsRefreshing(false));
+    try {
+      await Promise.all([refetch(), refetchSchema()]);
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const handleCopyConnection = async () => {
