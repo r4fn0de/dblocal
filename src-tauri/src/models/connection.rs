@@ -24,6 +24,16 @@ pub struct Connection {
   pub ssl_mode: SslMode,
   /// URL de conexão completa (opcional, se fornecida sobrescreve os campos).
   pub url: Option<String>,
+  /// Marca conexão local criada com Postgres embedded.
+  pub is_local: Option<bool>,
+  /// Connection string explícita (usada em conexões locais).
+  pub connection_string: Option<String>,
+  /// Versão de PostgreSQL solicitada/criada.
+  pub postgres_version: Option<String>,
+  /// Tag opcional para agrupar/identificar a conexão.
+  pub tag: Option<String>,
+  /// Cor opcional em hexadecimal (#RRGGBB).
+  pub color: Option<String>,
 }
 
 /// Erro ao fazer parse de URL PostgreSQL.
@@ -83,6 +93,11 @@ impl Connection {
       password: password.into(),
       ssl_mode,
       url: None,
+      is_local: None,
+      connection_string: None,
+      postgres_version: None,
+      tag: None,
+      color: None,
     }
   }
 
@@ -133,6 +148,11 @@ impl Connection {
       password,
       ssl_mode,
       url: Some(url_str.to_string()),
+      is_local: None,
+      connection_string: None,
+      postgres_version: None,
+      tag: None,
+      color: None,
     })
   }
 
@@ -140,6 +160,9 @@ impl Connection {
   /// Se `url` estiver definido, retorna ela; caso contrário, constrói dos campos.
   #[must_use]
   pub fn connection_string(&self) -> String {
+    if let Some(ref connection_string) = self.connection_string {
+      return connection_string.clone();
+    }
     if let Some(ref url) = self.url {
       return url.clone();
     }

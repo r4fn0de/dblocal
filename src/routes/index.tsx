@@ -1,8 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Plus, Search } from "lucide-react";
+import { Database, HardDrive, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { ConnectionList } from "@/components/ConnectionList";
+import {
+  CreateLocalDbDialog,
+  type CreateLocalDbInput,
+} from "@/components/CreateLocalDbDialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,24 +18,41 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { useConnections } from "@/hooks/useConnections";
+import { useLocalDatabases } from "@/hooks/useLocalDatabases";
 import type { Connection, ConnectionInput } from "@/lib/types";
 
 export function Home() {
   const {
     connections,
-    isLoading,
+    isLoading: isLoadingConnections,
     saveConnection,
     deleteConnection,
     testConnection,
   } = useConnections();
+  const {
+    databases: localDatabases,
+    create: createLocalDb,
+    remove: removeLocalDb,
+    start: startLocalDb,
+    pause: pauseLocalDb,
+  } = useLocalDatabases();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isLocalDbDialogOpen, setIsLocalDbDialogOpen] = useState(false);
   const [editingConnection, setEditingConnection] = useState<Connection | null>(
     null,
   );
   const [isSaving, setIsSaving] = useState(false);
+  const [isCreatingLocalDb, setIsCreatingLocalDb] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -49,9 +70,66 @@ export function Home() {
     );
   }, [connections, searchQuery]);
 
+  const localDbById = useMemo(
+    () => Object.fromEntries(localDatabases.map((db) => [db.id, db])),
+    [localDatabases],
+  );
+
   const handleAdd = () => {
     setEditingConnection(null);
     setIsFormOpen(true);
+  };
+
+  const handleAddLocalDb = () => {
+    setIsLocalDbDialogOpen(true);
+  };
+
+  const handleCreateLocalDb = async (input: CreateLocalDbInput) => {
+    setIsCreatingLocalDb(true);
+    let createdDbId: string | null = null;
+    try {
+      const db = await createLocalDb({
+        name: input.name,
+        postgresVersion: input.postgresVersion,
+      });
+      createdDbId = db.id;
+      const parsed = new URL(db.connection_string);
+      const database = parsed.pathname.replace(/^\//, "") || input.name;
+      const port = Number(parsed.port || "5432");
+      const username = decodeURIComponent(parsed.username || "postgres");
+      const password = decodeURIComponent(parsed.password || "");
+
+      const localConnection: ConnectionInput = {
+        id: db.id,
+        name: db.name,
+        host: parsed.hostname || "localhost",
+        port,
+        database,
+        username,
+        password,
+        ssl_mode: "disable",
+        url: db.connection_string,
+        is_local: true,
+        connection_string: db.connection_string,
+        postgres_version: db.postgres_version ?? input.postgresVersion,
+        tag: input.tag,
+        color: input.color,
+      };
+
+      await saveConnection(localConnection);
+      navigate({
+        to: "/database/$connectionId",
+        params: { connectionId: db.id },
+      });
+    } catch (error) {
+      // Tenta evitar órfãos quando criação de DB local passou, mas persistência da conexão falhou.
+      if (createdDbId) {
+        await removeLocalDb(createdDbId).catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      setIsCreatingLocalDb(false);
+    }
   };
 
   const handleEdit = (connection: Connection) => {
@@ -85,12 +163,27 @@ export function Home() {
     });
   };
 
+  const handleStartLocalDb = async (id: string) => {
+    await startLocalDb(id);
+  };
+
+  const handlePauseLocalDb = async (id: string) => {
+    await pauseLocalDb(id);
+  };
+
   const handleRequestDelete = (id: string) => {
     setPendingDeleteId(id);
   };
 
   const handleConfirmDelete = async () => {
     if (!pendingDeleteId) return;
+    const connectionToDelete =
+      connections.find((c) => c.id === pendingDeleteId) ?? null;
+
+    if (connectionToDelete?.is_local) {
+      await removeLocalDb(pendingDeleteId);
+    }
+
     await deleteConnection(pendingDeleteId);
     setPendingDeleteId(null);
   };
@@ -98,6 +191,10 @@ export function Home() {
   const pendingDeleteName = pendingDeleteId
     ? connections.find((c) => c.id === pendingDeleteId)?.name ?? null
     : null;
+  const pendingDeleteConnection = pendingDeleteId
+    ? connections.find((c) => c.id === pendingDeleteId) ?? null
+    : null;
+  const isPendingDeleteLocal = pendingDeleteConnection?.is_local === true;
 
   return (
     <div className="h-full flex flex-col">
@@ -111,10 +208,23 @@ export function Home() {
                 <> · {connections.length} total</>
               )}
           </span>
-          <Button onClick={handleAdd}>
-            <Plus className="h-4 w-4 mr-2" />
-            Add
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button />}>
+              <Plus className="h-4 w-4 mr-2" />
+              Add
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={handleAdd}>
+                <Database className="mr-2 h-4 w-4" />
+                Remote Connection
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleAddLocalDb}>
+                <HardDrive className="mr-2 h-4 w-4" />
+                New Local Database
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         {connections.length > 0 && (
@@ -132,11 +242,14 @@ export function Home() {
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain">
           <ConnectionList
             connections={filteredConnections}
-            isLoading={isLoading}
+            localDbById={localDbById}
+            isLoading={isLoadingConnections}
             onAdd={handleAdd}
             onEdit={handleEdit}
             onDelete={handleRequestDelete}
             onSelect={handleSelectConnection}
+            onStartLocal={handleStartLocalDb}
+            onPauseLocal={handlePauseLocalDb}
           />
         </div>
       </div>
@@ -149,11 +262,24 @@ export function Home() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete connection?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will remove
-              {pendingDeleteName
-                ? ` "${pendingDeleteName}"`
-                : " this connection"}{" "}
-              from the list. This action cannot be undone.
+              {isPendingDeleteLocal ? (
+                <>
+                  This will remove
+                  {pendingDeleteName
+                    ? ` "${pendingDeleteName}"`
+                    : " this local database"}{" "}
+                  from the list and permanently delete all local database data.
+                  This action cannot be undone.
+                </>
+              ) : (
+                <>
+                  This will remove
+                  {pendingDeleteName
+                    ? ` "${pendingDeleteName}"`
+                    : " this connection"}{" "}
+                  from the list. This action cannot be undone.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -173,6 +299,13 @@ export function Home() {
         onTest={handleTest}
         isSaving={isSaving}
         isTesting={isTesting}
+      />
+
+      <CreateLocalDbDialog
+        isOpen={isLocalDbDialogOpen}
+        onClose={() => setIsLocalDbDialogOpen(false)}
+        onCreate={handleCreateLocalDb}
+        isCreating={isCreatingLocalDb}
       />
     </div>
   );

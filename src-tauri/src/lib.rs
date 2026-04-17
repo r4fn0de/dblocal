@@ -5,14 +5,14 @@ pub mod pg_server;
 pub mod store;
 
 use commands::connection::{
-  delete_connection_command, execute_query, get_connection_command, get_schema_command,
-  get_schema_summary_command, get_table_details_command, list_connections_command,
-  save_connection_command, table_fk_lookup, table_list_rows, table_save_changes, table_truncate,
-  test_connection, ConnectionState,
+  delete_connection_command, execute_query, get_connection_command, get_database_info,
+  get_schema_command, get_schema_summary_command, get_table_details_command,
+  list_connections_command, save_connection_command, table_fk_lookup, table_list_rows,
+  table_save_changes, table_truncate, test_connection, ConnectionState,
 };
 use commands::local_db::{
   create_local_db, delete_local_db, get_local_db_status, list_local_dbs, start_local_db,
-  stop_local_db, LocalDbState,
+  rename_local_db, stop_local_db, LocalDbState,
 };
 use commands::local_query::execute_local_query;
 use pg_server::PgInstanceManager;
@@ -30,7 +30,6 @@ pub fn run() -> Result<(), tauri::Error> {
     .manage(ConnectionState::new())
     .plugin(tauri_plugin_store::Builder::default().build())
     .plugin(tauri_plugin_fs::init())
-    .plugin(tauri_plugin_shell::init())
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_os::init())
     .setup(|app| {
@@ -66,6 +65,7 @@ pub fn run() -> Result<(), tauri::Error> {
       get_connection_command,
       delete_connection_command,
       execute_query,
+      get_database_info,
       get_schema_command,
       get_schema_summary_command,
       get_table_details_command,
@@ -77,6 +77,7 @@ pub fn run() -> Result<(), tauri::Error> {
       start_local_db,
       stop_local_db,
       delete_local_db,
+      rename_local_db,
       list_local_dbs,
       get_local_db_status,
       execute_local_query

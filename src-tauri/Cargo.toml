@@ -17,10 +17,9 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["macos-private-api"] }
 tauri-plugin-opener = "2"
 
-# Plugins que faltavam
+# Plugins
 tauri-plugin-store = "2" # salva conexões criptografadas
-tauri-plugin-fs = "2" # cria pastas.pglite
-tauri-plugin-shell = "2" # inicia o pglite-server como sidecar
+tauri-plugin-fs = "2" # cria pastas
 
 # DB remoto
 sqlx = { version = "0.8", features = ["postgres", "runtime-tokio-rustls", "macros", "chrono", "uuid"] }
@@ -42,6 +41,7 @@ async-trait = "0.1"
 futures = "0.3"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
+semver = "1"
 url = "2"
 tauri-plugin-os = "2"
 

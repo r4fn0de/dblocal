@@ -46,6 +46,11 @@ const DEFAULT_CONNECTION: ConnectionInput = {
   username: "postgres",
   password: "",
   ssl_mode: "prefer",
+  is_local: undefined,
+  connection_string: undefined,
+  postgres_version: undefined,
+  tag: undefined,
+  color: undefined,
 };
 
 type InputMode = "fields" | "url";
@@ -100,6 +105,11 @@ export function ConnectionForm({
         username: connection.username,
         password: connection.password,
         ssl_mode: connection.ssl_mode,
+        is_local: connection.is_local,
+        connection_string: connection.connection_string,
+        postgres_version: connection.postgres_version,
+        tag: connection.tag,
+        color: connection.color,
       });
       if (connection.url) {
         setInputMode("url");

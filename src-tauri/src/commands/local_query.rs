@@ -1,9 +1,9 @@
 use crate::commands::local_db::LocalDbState;
 use crate::error::AppError;
 use sqlx::Column;
+use sqlx::TypeInfo;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::Row;
-use sqlx::TypeInfo;
 use tauri::State;
 
 #[derive(Debug, serde::Serialize)]
@@ -25,7 +25,10 @@ pub async fn execute_local_query(
     sql: String,
     state: State<'_, LocalDbState>,
 ) -> Result<QueryResult, AppError> {
-    let info = state.manager.start(&id).await.map_err(AppError::from)?;
+    let info = state.manager.status(&id).await.map_err(AppError::from)?;
+    if !info.running {
+        return Err(AppError::from("Database is paused. Start it first."));
+    }
 
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -49,7 +52,7 @@ pub async fn execute_local_query(
         .iter()
         .map(|col| ColumnMeta {
             name: col.name().to_string(),
-            type_name: "unknown".to_string(),
+            type_name: col.type_info().name().to_string(),
         })
         .collect();
 

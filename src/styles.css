@@ -161,7 +161,7 @@ code {
 
 @layer components {
   .page-frame {
-    @apply h-full box-border px-1 pb-2 pt-0;
+    @apply h-full box-border px-1 pb-1 pt-0;
   }
 }
 

@@ -1,20 +1,15 @@
-import type { PGlite } from "@electric-sql/pglite";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getDb } from "@/lib/local-db/manager";
-import { touchDatabase } from "@/lib/local-db/registry";
-import { LEGACY_DB_ID } from "@/lib/local-db/types";
-import type { ColumnMeta, QueryResult } from "@/lib/types";
+import { invoke } from "@tauri-apps/api/core";
+import { useCallback, useEffect, useState } from "react";
+import type { QueryResult } from "@/lib/types";
 
 interface UseLocalDbReturn {
-  db: PGlite | null;
   isLoading: boolean;
   error: string | null;
   isReady: boolean;
   execute: (sql: string) => Promise<QueryResult>;
 }
 
-export function useLocalDb(dbId: string = LEGACY_DB_ID): UseLocalDbReturn {
-  const dbRef = useRef<PGlite | null>(null);
+export function useLocalDb(dbId?: string): UseLocalDbReturn {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -24,20 +19,27 @@ export function useLocalDb(dbId: string = LEGACY_DB_ID): UseLocalDbReturn {
     setIsLoading(true);
     setError(null);
     setIsReady(false);
-    dbRef.current = null;
 
-    getDb(dbId)
-      .then((db) => {
+    if (!dbId) {
+      setError("No local database selected");
+      setIsLoading(false);
+      return () => {
+        mounted = false;
+      };
+    }
+
+    invoke<{ running: boolean }>("get_local_db_status", { id: dbId })
+      .then((status) => {
         if (!mounted) return;
-        dbRef.current = db;
-        setIsReady(true);
-        touchDatabase(dbId);
+        if (status.running) {
+          setIsReady(true);
+        } else {
+          setError("Database is paused. Start it first.");
+        }
       })
-      .catch((err: unknown) => {
+      .catch((err) => {
         if (!mounted) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to initialize PGlite",
-        );
+        setError(err instanceof Error ? err.message : "Failed to connect");
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -50,37 +52,18 @@ export function useLocalDb(dbId: string = LEGACY_DB_ID): UseLocalDbReturn {
 
   const execute = useCallback(
     async (sql: string): Promise<QueryResult> => {
-      const db = dbRef.current;
-      if (!db || !isReady) {
-        throw new Error("Database not initialized");
+      if (!dbId) {
+        throw new Error("No local database selected");
       }
-
-      try {
-        const result = await db.query(sql);
-        const columns: ColumnMeta[] = result.fields.map((field) => ({
-          name: field.name,
-          type_name: String(field.dataTypeID),
-        }));
-        const rows = result.rows.map((row) =>
-          result.fields.map((field) => {
-            const typedRow = row as Record<string, unknown>;
-            const value = typedRow[field.name];
-            if (value === null || value === undefined) return null;
-            if (value instanceof Date) return value.toISOString();
-            if (typeof value === "bigint") return Number(value);
-            return value;
-          }),
-        );
-        return { columns, rows, row_count: rows.length };
-      } catch (err) {
-        throw new Error(err instanceof Error ? err.message : "Query failed");
-      }
+      return await invoke<QueryResult>("execute_local_query", {
+        id: dbId,
+        sql,
+      });
     },
-    [isReady],
+    [dbId],
   );
 
   return {
-    db: dbRef.current,
     isLoading,
     error,
     isReady,

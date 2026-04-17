@@ -8,19 +8,13 @@ export {
   DbSourceUnsupportedError,
 } from "./types";
 
-import type { PGlite } from "@electric-sql/pglite";
 import { LocalDbSource } from "./local-source";
 import { RemoteDbSource } from "./remote-source";
 import type { DbSource } from "./types";
 
 export type CreateDbSourceInput =
   | { kind: "remote"; connectionId: string; label: string }
-  | {
-      kind: "local";
-      dbId: string;
-      label: string;
-      getDb: () => Promise<PGlite>;
-    };
+  | { kind: "local"; dbId: string; label: string };
 
 export function createDbSource(input: CreateDbSourceInput): DbSource {
   if (input.kind === "remote") {
@@ -32,6 +26,5 @@ export function createDbSource(input: CreateDbSourceInput): DbSource {
   return new LocalDbSource({
     dbId: input.dbId,
     label: input.label,
-    getDb: input.getDb,
   });
 }

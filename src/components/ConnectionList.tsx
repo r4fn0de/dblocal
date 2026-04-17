@@ -1,25 +1,33 @@
 import {
+  Check,
+  Copy,
   Database,
   Globe,
+  Pause,
   Pencil,
+  Play,
   Plus,
   Server,
   Trash2,
 } from "lucide-react";
+import { useState } from "react";
 import { Neon } from "@/components/icons/Neon";
 import { Supabase } from "@/components/icons/Supabase";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Connection } from "@/lib/types";
+import type { Connection, LocalDbInfo } from "@/lib/types";
 
 interface ConnectionListProps {
   connections: Connection[];
+  localDbById?: Record<string, LocalDbInfo>;
   isLoading: boolean;
   onAdd: () => void;
   onEdit: (connection: Connection) => void;
   onDelete: (id: string) => void;
   onSelect: (connection: Connection) => void;
+  onStartLocal?: (id: string) => Promise<void>;
+  onPauseLocal?: (id: string) => Promise<void>;
 }
 
 type ConnectionProvider = "neon" | "supabase" | "url" | "direct";
@@ -54,22 +62,73 @@ function detectConnectionProvider(connection: Connection): ConnectionProvider {
   return connection.url ? "url" : "direct";
 }
 
+function connectionCopyValue(connection: Connection): string {
+  if (connection.connection_string) return connection.connection_string;
+  if (connection.url) return connection.url;
+
+  const username = encodeURIComponent(connection.username);
+  const password = encodeURIComponent(connection.password);
+  const hasPassword = connection.password.length > 0;
+  const auth = hasPassword ? `${username}:${password}` : username;
+  return `postgresql://${auth}@${connection.host}:${connection.port}/${connection.database}?sslmode=${connection.ssl_mode}`;
+}
+
 function ConnectionCard({
   connection,
+  localDbInfo,
   onEdit,
   onDelete,
   onSelect,
+  onStartLocal,
+  onPauseLocal,
 }: {
   connection: Connection;
+  localDbInfo?: LocalDbInfo;
   onEdit: (c: Connection) => void;
   onDelete: (id: string) => void;
   onSelect: (connection: Connection) => void;
+  onStartLocal?: (id: string) => Promise<void>;
+  onPauseLocal?: (id: string) => Promise<void>;
 }) {
   const isUrl = !!connection.url;
+  const isLocal = connection.is_local === true;
   const provider = detectConnectionProvider(connection);
   const displayInfo = isUrl
     ? (connection.url ?? "").replace(/:[^:]*@/, ":****@")
     : `${connection.username}@${connection.host}:${connection.port}/${connection.database}`;
+  const displayColor =
+    connection.color && /^#[0-9a-fA-F]{6}$/.test(connection.color)
+      ? connection.color
+      : "#64748b";
+  const [copied, setCopied] = useState(false);
+  const [isTogglingState, setIsTogglingState] = useState(false);
+  const isStatusKnown = Boolean(localDbInfo);
+  const isRunning = localDbInfo?.running ?? false;
+  const stateLabel = !isStatusKnown ? "Unknown" : isRunning ? "Running" : "Paused";
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(connectionCopyValue(connection));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleToggleLocalState = async () => {
+    if (!isLocal || !connection.id) return;
+    setIsTogglingState(true);
+    try {
+      if (isRunning) {
+        await onPauseLocal?.(connection.id);
+      } else {
+        await onStartLocal?.(connection.id);
+      }
+    } finally {
+      setIsTogglingState(false);
+    }
+  };
 
   return (
     <div className="group flex items-center gap-3 py-2.5 px-2.5 -mx-2.5 rounded-md border-b border-border/40 last:border-0 hover:bg-muted/50 transition-colors duration-150">
@@ -95,9 +154,38 @@ function ConnectionCard({
         onClick={() => onSelect(connection)}
       >
         <div className="flex items-center gap-2">
+          <span
+            className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: displayColor }}
+          />
           <span className="font-medium text-sm truncate">
             {connection.name}
           </span>
+          {connection.tag && (
+            <Badge
+              variant="secondary"
+              className="text-[10px] leading-none h-4 px-1.5 max-w-24 truncate"
+              title={connection.tag}
+            >
+              {connection.tag}
+            </Badge>
+          )}
+          {isLocal && (
+            <Badge
+              variant="outline"
+              className="text-[10px] leading-none h-4 px-1.5 font-mono"
+            >
+              LOCAL
+            </Badge>
+          )}
+          {isLocal && (
+            <Badge
+              variant={isRunning ? "secondary" : "outline"}
+              className="text-[10px] leading-none h-4 px-1.5 font-mono"
+            >
+              {stateLabel}
+            </Badge>
+          )}
           {isUrl && (
             <Badge
               variant="secondary"
@@ -114,6 +202,37 @@ function ConnectionCard({
 
       {/* Action buttons — appear on hover */}
       <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        {isLocal && (onStartLocal || onPauseLocal) && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 active:scale-[0.97] transition-transform duration-100"
+            onClick={handleToggleLocalState}
+            aria-label={`${isRunning ? "Pause" : "Start"} ${connection.name}`}
+            title={isRunning ? "Pause local database" : "Start local database"}
+            disabled={isTogglingState || !isStatusKnown}
+          >
+            {isRunning ? (
+              <Pause className="h-3.5 w-3.5" />
+            ) : (
+              <Play className="h-3.5 w-3.5" />
+            )}
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 active:scale-[0.97] transition-transform duration-100"
+          onClick={handleCopy}
+          aria-label={`Copy connection string for ${connection.name}`}
+          title={copied ? "Copied" : "Copy connection string"}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-500" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -151,11 +270,14 @@ function ConnectionCardSkeleton() {
 
 export function ConnectionList({
   connections,
+  localDbById,
   isLoading,
   onAdd,
   onEdit,
   onDelete,
   onSelect,
+  onStartLocal,
+  onPauseLocal,
 }: ConnectionListProps) {
   if (isLoading) {
     return (
@@ -191,9 +313,12 @@ export function ConnectionList({
         <ConnectionCard
           key={conn.id}
           connection={conn}
+          localDbInfo={conn.is_local ? localDbById?.[conn.id] : undefined}
           onEdit={onEdit}
           onDelete={onDelete}
           onSelect={onSelect}
+          onStartLocal={onStartLocal}
+          onPauseLocal={onPauseLocal}
         />
       ))}
     </div>

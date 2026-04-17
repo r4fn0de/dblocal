@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
+import { DatabaseOverview } from "@/components/DatabaseOverview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,8 +33,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
+import { useLocalDatabases } from "@/hooks/useLocalDatabases";
 import type {
   Connection,
+  LocalDbInfo,
   SchemaTable,
   SchemaTableSummary,
   SqlHistoryEntry,
@@ -86,9 +89,12 @@ function DatabaseConnectionPageContent() {
     tableSaveChanges,
     tableTruncate,
     tableFkLookup,
+    getDatabaseInfo,
   } = useConnections();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { start: startLocalDb, pause: pauseLocalDb, getStatus: getLocalDbStatus } =
+    useLocalDatabases();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -112,6 +118,7 @@ function DatabaseConnectionPageContent() {
     sql: string;
     connectionId: null | string;
   }>(null);
+  const [isTogglingLocalDbStatus, setIsTogglingLocalDbStatus] = useState(false);
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
@@ -121,6 +128,8 @@ function DatabaseConnectionPageContent() {
   const quickActionsDisabled = !selectedConnection;
   const isTablesSection = activeSection === "tables";
   const isSqlEditorSection = activeSection === "sql-editor";
+  const isOverviewSection = activeSection === "overview";
+  const isSelectedLocalConnection = selectedConnection?.is_local === true;
 
   // Summary: apenas nomes de schemas/tabelas (carregamento rápido).
   const {
@@ -134,9 +143,39 @@ function DatabaseConnectionPageContent() {
       if (!selectedConnection) throw new Error("No connection selected");
       return getSchemaSummary(selectedConnection.id);
     },
-    enabled: Boolean(selectedConnection && isTablesSection),
+    enabled: Boolean(
+      selectedConnection && (isTablesSection || isOverviewSection),
+    ),
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
+  });
+
+  // Database info: versão, encoding, timezone, tamanho
+  const { data: databaseInfo = null, isLoading: isLoadingDatabaseInfo } =
+    useQuery({
+      queryKey: ["database-info", selectedConnection?.id],
+      queryFn: () => {
+        if (!selectedConnection) throw new Error("No connection selected");
+        return getDatabaseInfo(selectedConnection.id);
+      },
+      enabled: Boolean(selectedConnection && isOverviewSection),
+      staleTime: 10 * 60_000,
+      gcTime: 30 * 60_000,
+    });
+
+  const {
+    data: localDbStatus = null,
+    isLoading: isLoadingLocalDbStatus,
+    refetch: refetchLocalDbStatus,
+  } = useQuery<LocalDbInfo | null>({
+    queryKey: ["local-db-status", selectedConnection?.id],
+    queryFn: async () => {
+      if (!selectedConnection || !selectedConnection.is_local) return null;
+      return await getLocalDbStatus(selectedConnection.id);
+    },
+    enabled: Boolean(selectedConnection && selectedConnection.is_local),
+    staleTime: 2_000,
+    gcTime: 5 * 60_000,
   });
 
   const schemaError = schemaQueryError
@@ -359,6 +398,42 @@ function DatabaseConnectionPageContent() {
       sql: "SELECT now() as server_time;",
       connectionId: selectedConnection?.id ?? connectionId,
     });
+  };
+
+  const handleTestConnection = async () => {
+    if (!selectedConnection) return;
+    setIsRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleViewTables = () => {
+    setActiveSection("tables");
+  };
+
+  const handleStartLocalDb = async () => {
+    if (!selectedConnection || !selectedConnection.is_local) return;
+    setIsTogglingLocalDbStatus(true);
+    try {
+      await startLocalDb(selectedConnection.id);
+      await Promise.all([refetchLocalDbStatus(), refetchSchemaSummary()]);
+    } finally {
+      setIsTogglingLocalDbStatus(false);
+    }
+  };
+
+  const handlePauseLocalDb = async () => {
+    if (!selectedConnection || !selectedConnection.is_local) return;
+    setIsTogglingLocalDbStatus(true);
+    try {
+      await pauseLocalDb(selectedConnection.id);
+      await refetchLocalDbStatus();
+    } finally {
+      setIsTogglingLocalDbStatus(false);
+    }
   };
 
   const sectionDescription: Record<SidebarSection, string> = {
@@ -646,7 +721,22 @@ function DatabaseConnectionPageContent() {
         )}
 
         <main className="flex-1 min-w-0 min-h-0 bg-background border rounded-r-lg overflow-hidden">
-          {isTablesSection && tableForEditor && selectedConnection ? (
+          {isOverviewSection && selectedConnection ? (
+            <DatabaseOverview
+              connection={selectedConnection}
+              schemaSummary={schemaSummary}
+              databaseInfo={databaseInfo}
+              isLoadingDatabaseInfo={isLoadingDatabaseInfo}
+              localDbStatus={isSelectedLocalConnection ? localDbStatus : null}
+              isLoadingLocalDbStatus={isSelectedLocalConnection ? isLoadingLocalDbStatus : false}
+              isTogglingLocalDbStatus={isSelectedLocalConnection ? isTogglingLocalDbStatus : false}
+              onNewQuery={handleNewQuery}
+              onTestConnection={handleTestConnection}
+              onViewTables={handleViewTables}
+              onStartLocalDb={handleStartLocalDb}
+              onPauseLocalDb={handlePauseLocalDb}
+            />
+          ) : isTablesSection && tableForEditor && selectedConnection ? (
             <TableDataEditor
               connectionId={selectedConnection.id}
               table={tableForEditor}

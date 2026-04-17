@@ -15,7 +15,6 @@ import type {
 import {
   type DbSource,
   type DbSourceIdentity,
-  DbSourceUnsupportedError,
 } from "./types";
 
 function rethrow(action: string, err: unknown): never {

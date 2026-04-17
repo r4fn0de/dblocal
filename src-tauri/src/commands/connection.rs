@@ -112,6 +112,15 @@ pub struct SchemaSummary {
   pub tables: Vec<SchemaTableSummary>,
 }
 
+/// Informações do banco de dados (versão, encoding, timezone, tamanho).
+#[derive(Debug, Serialize)]
+pub struct DatabaseInfo {
+  pub version: String,
+  pub encoding: String,
+  pub timezone: String,
+  pub size: Option<String>,
+}
+
 /// Detalhes de uma única tabela (colunas, índices, FKs, RLS policies).
 #[derive(Debug, Serialize)]
 pub struct SchemaTableDetails {
@@ -675,6 +684,11 @@ pub struct ConnectionInput {
   pub password: String,
   pub ssl_mode: SslMode,
   pub url: Option<String>,
+  pub is_local: Option<bool>,
+  pub connection_string: Option<String>,
+  pub postgres_version: Option<String>,
+  pub tag: Option<String>,
+  pub color: Option<String>,
 }
 
 impl From<ConnectionInput> for Connection {
@@ -689,6 +703,11 @@ impl From<ConnectionInput> for Connection {
       password: input.password,
       ssl_mode: input.ssl_mode,
       url: input.url,
+      is_local: input.is_local,
+      connection_string: input.connection_string,
+      postgres_version: input.postgres_version,
+      tag: input.tag,
+      color: input.color,
     }
   }
 }
@@ -701,8 +720,13 @@ fn process_connection(connection: Connection) -> Result<Connection, AppError> {
     let parsed = Connection::from_url(&connection.name, url)
       .map_err(|e| AppError::from(format!("Invalid URL: {e}")))?;
     Ok(Connection {
-      // Preserva o ID original para manter update idempotente.
+      // Preserva campos de metadados e ID para manter update idempotente.
       id: connection.id,
+      is_local: connection.is_local,
+      connection_string: connection.connection_string,
+      postgres_version: connection.postgres_version,
+      tag: connection.tag,
+      color: connection.color,
       ..parsed
     })
   } else {
@@ -1685,6 +1709,53 @@ pub async fn table_fk_lookup(
   Ok(FkLookupResponse { options, has_more })
 }
 
+/// Busca informações do banco de dados (versão, encoding, timezone, tamanho).
+#[tauri::command]
+pub async fn get_database_info(
+  app: AppHandle,
+  state: State<'_, ConnectionState>,
+  connection_id: String,
+) -> Result<DatabaseInfo, AppError> {
+  let pool = get_or_create_pool(&app, &state, &connection_id).await?;
+
+  // Busca versão do PostgreSQL
+  let version_row = sqlx::query("SELECT version()")
+    .fetch_one(&pool)
+    .await?;
+  let version: String = version_row.try_get(0)?;
+
+  // Busca encoding do banco
+  let encoding_row = sqlx::query("SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()")
+    .fetch_one(&pool)
+    .await?;
+  let encoding: String = encoding_row.try_get(0)?;
+
+  // Busca timezone atual
+  let timezone_row = sqlx::query("SHOW timezone")
+    .fetch_one(&pool)
+    .await?;
+  let timezone: String = timezone_row.try_get(0)?;
+
+  // Busca tamanho do banco (pode falhar em alguns ambientes)
+  let size = match sqlx::query("SELECT pg_size_pretty(pg_database_size(current_database()))")
+    .fetch_one(&pool)
+    .await
+  {
+    Ok(row) => {
+      let size_str: String = row.try_get(0)?;
+      Some(size_str)
+    }
+    Err(_) => None,
+  };
+
+  Ok(DatabaseInfo {
+    version,
+    encoding,
+    timezone,
+    size,
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::{process_connection, ConnectionInput};
@@ -1702,6 +1773,11 @@ mod tests {
       password: "secret".to_string(),
       ssl_mode: SslMode::Prefer,
       url: None,
+      is_local: None,
+      connection_string: None,
+      postgres_version: None,
+      tag: None,
+      color: None,
     };
 
     let connection: crate::models::connection::Connection = input.into();
@@ -1720,6 +1796,11 @@ mod tests {
       password: "ignored".to_string(),
       ssl_mode: SslMode::Prefer,
       url: Some("postgresql://user:pass@localhost:5432/postgres?sslmode=require".to_string()),
+      is_local: Some(true),
+      connection_string: Some("postgresql://postgres@127.0.0.1:5432/localdb".to_string()),
+      postgres_version: Some("16".to_string()),
+      tag: Some("dev".to_string()),
+      color: Some("#22c55e".to_string()),
     };
 
     let processed = process_connection(input.into());
@@ -1731,6 +1812,10 @@ mod tests {
     assert_eq!(conn.id, "fixed-id");
     assert_eq!(conn.ssl_mode, SslMode::Require);
     assert_eq!(conn.host, "localhost");
+    assert_eq!(conn.is_local, Some(true));
+    assert_eq!(conn.postgres_version.as_deref(), Some("16"));
+    assert_eq!(conn.tag.as_deref(), Some("dev"));
+    assert_eq!(conn.color.as_deref(), Some("#22c55e"));
   }
 
   #[test]
@@ -1745,6 +1830,11 @@ mod tests {
       password: "pwd".to_string(),
       ssl_mode: SslMode::Disable,
       url: None,
+      is_local: None,
+      connection_string: None,
+      postgres_version: None,
+      tag: None,
+      color: None,
     };
 
     let processed = process_connection(input.into());

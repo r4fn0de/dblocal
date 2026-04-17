@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type {
   Connection,
   ConnectionInput,
+  DatabaseInfo,
   DatabaseSchema,
   FkLookupInput,
   FkLookupResponse,
@@ -37,6 +38,7 @@ interface UseConnectionsReturn {
   tableSaveChanges: (input: SaveChangesInput) => Promise<SaveChangesResponse>;
   tableTruncate: (tableRef: TableRef) => Promise<void>;
   tableFkLookup: (input: FkLookupInput) => Promise<FkLookupResponse>;
+  getDatabaseInfo: (connectionId: string) => Promise<DatabaseInfo>;
 }
 
 export function useConnections(): UseConnectionsReturn {
@@ -242,6 +244,21 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  const getDatabaseInfo = useCallback(
+    async (connectionId: string): Promise<DatabaseInfo> => {
+      try {
+        return await invoke<DatabaseInfo>("get_database_info", {
+          connectionId,
+        });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to fetch database info",
+        );
+      }
+    },
+    [],
+  );
+
   return {
     connections,
     isLoading,
@@ -259,5 +276,6 @@ export function useConnections(): UseConnectionsReturn {
     tableSaveChanges,
     tableTruncate,
     tableFkLookup,
+    getDatabaseInfo,
   };
 }

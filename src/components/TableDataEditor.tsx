@@ -878,7 +878,11 @@ export function TableDataEditor({
           return next;
         });
       } else {
-        setSelectedRowKeys(new Set([rowKey]));
+        setSelectedRowKeys((prev) => {
+          // Clique simples na mesma linha alterna entre selecionar/desmarcar.
+          if (prev.size === 1 && prev.has(rowKey)) return new Set();
+          return new Set([rowKey]);
+        });
       }
       lastClickedRowRef.current = { rowKey, index };
     },
@@ -889,12 +893,10 @@ export function TableDataEditor({
     (event: React.MouseEvent<HTMLDivElement>) => {
       const target = event.target as HTMLElement;
       if (target.closest('[data-row-selection-scope="row"]')) return;
-      if (selectedRowKeys.size === 0 && !focusedCell) return;
-      setSelectedRowKeys(new Set());
+      if (!focusedCell) return;
       setFocusedCell(null);
-      lastClickedRowRef.current = null;
     },
-    [selectedRowKeys.size, focusedCell],
+    [focusedCell],
   );
 
   const batchDeleteSelected = useCallback(() => {

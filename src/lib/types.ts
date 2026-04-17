@@ -15,11 +15,33 @@ export interface Connection {
   password: string;
   ssl_mode: SslMode;
   url?: string;
+  /** True for local databases created with postgresql_embedded */
+  is_local?: boolean;
+  /** Connection string for local DBs (not stored in secure storage) */
+  connection_string?: string;
+  /** Requested PostgreSQL version (for local DBs) */
+  postgres_version?: string;
+  /** Optional visual tag for quick grouping */
+  tag?: string;
+  /** Optional color (hex) to identify the connection */
+  color?: string;
 }
 
 export type ConnectionInput = Omit<Connection, "id"> & {
   id?: string;
 };
+
+export interface LocalDbInfo {
+  id: string;
+  name: string;
+  running: boolean;
+  port: number | null;
+  connection_string: string;
+  postgres_version?: string;
+  externally_connectable: boolean;
+  external_host: string;
+  external_port: number | null;
+}
 
 // Tipos para resultado de query SQL
 export interface ColumnMeta {
@@ -242,4 +264,11 @@ export interface SqlExecutionLog {
   createdAt: string;
   durationMs?: number;
   rowCount?: number;
+}
+
+export interface DatabaseInfo {
+  version: string;
+  encoding: string;
+  timezone: string;
+  size?: string;
 }
