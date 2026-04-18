@@ -175,6 +175,11 @@ Essas ações abrem dialogs dedicados e fazem refresh automático do schema apó
 - **Drop table** com opção `CASCADE`
 - **Rename table** por dialog
 - **Add column** por dialog (tipo, nullable, unique, default)
+- **Drop column** com opção `CASCADE`
+- **Rename column** por dialog
+- **Alter column type** com `USING` opcional
+- **Set/Drop default** por dialog
+- **Set/Drop NOT NULL** por dialog
 - **Create index** por dialog (nome opcional, colunas, unique)
 - **Create schema** por dialog
 - **Import CSV** por dialog (parse no frontend + insert em lotes)
