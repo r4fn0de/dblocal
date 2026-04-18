@@ -1,3 +1,4 @@
+use crate::models::connection::Connection;
 use anyhow::{anyhow, Result};
 use postgresql_embedded::{PostgreSQL, SettingsBuilder};
 use semver::VersionReq;
@@ -51,6 +52,115 @@ impl PgInstanceManager {
 
     pub fn data_dir(&self) -> &PathBuf {
         &self.data_dir
+    }
+
+    pub async fn hydrate_from_connections(&self, connections: &[Connection]) -> usize {
+        let mut hydrated = 0usize;
+        let mut instances = self.instances.write().await;
+
+        let base_install_dir = self.data_dir.join(".postgresql");
+        let resolved_install_dir = resolve_installed_postgres_dir(&base_install_dir)
+            .unwrap_or_else(|| base_install_dir.clone());
+
+        for connection in connections {
+            if connection.is_local != Some(true) {
+                continue;
+            }
+            if instances.contains_key(&connection.id) {
+                continue;
+            }
+
+            let database_name = match normalize_database_name(Some(&connection.database), &connection.name) {
+                Ok(value) => value,
+                Err(err) => {
+                    eprintln!(
+                        "warning: skipping local db hydration for `{}` (invalid database): {err}",
+                        connection.id
+                    );
+                    continue;
+                }
+            };
+
+            let username = match normalize_role_name(Some(&connection.username)) {
+                Ok(value) => value,
+                Err(err) => {
+                    eprintln!(
+                        "warning: skipping local db hydration for `{}` (invalid username): {err}",
+                        connection.id
+                    );
+                    continue;
+                }
+            };
+
+            let mut settings_builder = SettingsBuilder::new()
+                .host("localhost")
+                .port(connection.port)
+                .temporary(false)
+                .installation_dir(resolved_install_dir.clone())
+                .data_dir(self.data_dir.join(&connection.id).join("data"))
+                .password_file(self.data_dir.join(&connection.id).join(".pgpass"));
+
+            if username == "postgres" && !connection.password.trim().is_empty() {
+                settings_builder = settings_builder.password(connection.password.trim());
+            }
+
+            if let Some(version_str) = connection.postgres_version.as_deref() {
+                let trimmed = version_str.trim();
+                if !trimmed.is_empty() && trimmed != "latest" {
+                    match normalize_version_req(trimmed)
+                        .and_then(|normalized| {
+                            VersionReq::parse(&normalized)
+                                .map_err(|e| anyhow!("invalid version `{trimmed}`: {e}"))
+                        }) {
+                        Ok(version_req) => {
+                            settings_builder = settings_builder.version(version_req);
+                        }
+                        Err(err) => {
+                            eprintln!(
+                                "warning: ignoring invalid postgres version for `{}`: {err}",
+                                connection.id
+                            );
+                        }
+                    }
+                }
+            }
+
+            let settings = settings_builder.build();
+            let pg = PostgreSQL::new(settings);
+            let port = connection.port;
+            let connection_string = connection
+                .connection_string
+                .clone()
+                .or_else(|| connection.url.clone())
+                .unwrap_or_else(|| build_connection_string(
+                    &username,
+                    &connection.password,
+                    "localhost",
+                    port,
+                    &database_name,
+                ));
+
+            let info = LocalDbInfo {
+                id: connection.id.clone(),
+                name: connection.name.clone(),
+                database_name,
+                username,
+                running: false,
+                auto_start: connection.local_auto_start.unwrap_or(true),
+                password: connection.password.clone(),
+                port: Some(port),
+                connection_string,
+                postgres_version: connection.postgres_version.clone(),
+                externally_connectable: false,
+                external_host: "localhost".to_string(),
+                external_port: Some(port),
+            };
+
+            instances.insert(connection.id.clone(), LocalDbInstance { info, pg });
+            hydrated += 1;
+        }
+
+        hydrated
     }
 
     pub async fn create(
@@ -173,11 +283,15 @@ impl PgInstanceManager {
 
         if !instance.info.running {
             if let Err(err) = instance.pg.start().await {
-                self.instances
-                    .write()
-                    .await
-                    .insert(id.to_string(), instance);
-                return Err(anyhow!("start: {err}"));
+                let port = instance.pg.settings().port;
+                let is_reachable = is_port_reachable(port).await;
+                if !is_reachable {
+                    self.instances
+                        .write()
+                        .await
+                        .insert(id.to_string(), instance);
+                    return Err(anyhow!("start: {err}"));
+                }
             }
             let port = instance.pg.settings().port;
             instance.info.running = true;
@@ -214,11 +328,22 @@ impl PgInstanceManager {
 
         if instance.info.running {
             if let Err(err) = instance.pg.stop().await {
-                self.instances
-                    .write()
-                    .await
-                    .insert(id.to_string(), instance);
-                return Err(anyhow!("stop: {err}"));
+                let port = instance.pg.settings().port;
+                let is_reachable = is_port_reachable(port).await;
+                if is_reachable {
+                    self.instances
+                        .write()
+                        .await
+                        .insert(id.to_string(), instance);
+                    return Err(anyhow!("stop: {err}"));
+                }
+                // Port is not reachable — the process is effectively stopped.
+                // The underlying error is typically a missing pg_ctl binary on
+                // hydrated instances where the server was already shut down,
+                // so treat this as a successful stop.
+                eprintln!(
+                    "warning: pg.stop() failed for `{id}` but port {port} is not reachable, treating as stopped: {err}"
+                );
             }
         }
 
@@ -301,15 +426,36 @@ impl PgInstanceManager {
             instances.remove(id)
         };
 
+        let mut stop_error: Option<anyhow::Error> = None;
         if let Some(ref mut instance) = instance {
             if instance.info.running {
-                instance.pg.stop().await.map_err(|e| anyhow!("stop: {e}"))?;
+                if let Err(err) = instance.pg.stop().await {
+                    stop_error = Some(anyhow!("stop: {err}"));
+                }
             }
         }
 
         let data_dir = self.data_dir.join(id);
         if data_dir.exists() {
-            std::fs::remove_dir_all(data_dir)?;
+            if let Err(remove_err) = std::fs::remove_dir_all(&data_dir) {
+                if let Some(instance) = instance {
+                    self.instances
+                        .write()
+                        .await
+                        .insert(id.to_string(), instance);
+                }
+
+                if let Some(stop_err) = stop_error {
+                    return Err(anyhow!(
+                        "failed to delete local db: {remove_err}; also failed to stop process: {stop_err}"
+                    ));
+                }
+                return Err(anyhow!("failed to delete local db: {remove_err}"));
+            }
+        }
+
+        if let Some(stop_err) = stop_error {
+            eprintln!("warning: local db `{id}` delete continued after stop error: {stop_err}");
         }
 
         Ok(())
@@ -348,19 +494,24 @@ impl PgInstanceManager {
     }
 }
 
-async fn refresh_connectivity(mut info: LocalDbInfo) -> LocalDbInfo {
-    if !info.running {
-        info.externally_connectable = false;
-        return info;
-    }
+async fn is_port_reachable(port: u16) -> bool {
+    matches!(
+        timeout(Duration::from_millis(500), TcpStream::connect(("localhost", port))).await,
+        Ok(Ok(_))
+    )
+}
 
+async fn refresh_connectivity(mut info: LocalDbInfo) -> LocalDbInfo {
     let Some(port) = info.external_port.or(info.port) else {
+        info.running = false;
         info.externally_connectable = false;
         return info;
     };
 
     let connect_result = timeout(Duration::from_millis(500), TcpStream::connect(("localhost", port))).await;
-    info.externally_connectable = matches!(connect_result, Ok(Ok(_)));
+    let reachable = matches!(connect_result, Ok(Ok(_)));
+    info.running = reachable;
+    info.externally_connectable = reachable;
     info
 }
 
@@ -529,4 +680,52 @@ async fn ensure_role_and_grants(
 
     pool.close().await;
     Ok(())
+}
+
+/// Locate the versioned PostgreSQL installation directory on disk.
+///
+/// The `postgresql_embedded` crate installs binaries under
+/// `<base>/<version>/bin/` (e.g. `.postgresql/18.3.0/bin/pg_ctl`), but that
+/// version suffix is only appended to `installation_dir` when `pg.setup()` is
+/// called. During hydration we don't call `setup()`, so we need to locate the
+/// installed version on disk ourselves. Otherwise `pg.start()`/`pg.stop()`
+/// would look for `pg_ctl` at `<base>/bin/pg_ctl`, which does not exist,
+/// resulting in "No such file or directory (os error 2)".
+fn resolve_installed_postgres_dir(base: &PathBuf) -> Option<PathBuf> {
+    // If the base dir already has a `bin/pg_ctl`, use it as-is.
+    if base.join("bin").join(pg_ctl_file_name()).exists() {
+        return Some(base.clone());
+    }
+
+    let entries = std::fs::read_dir(base).ok()?;
+    let mut best: Option<(semver::Version, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let file_name = match path.file_name().and_then(|s| s.to_str()) {
+            Some(name) => name.to_string(),
+            None => continue,
+        };
+        if !path.join("bin").join(pg_ctl_file_name()).exists() {
+            continue;
+        }
+        if let Ok(version) = semver::Version::parse(&file_name) {
+            match &best {
+                Some((current, _)) if current >= &version => {}
+                _ => best = Some((version, path)),
+            }
+        }
+    }
+
+    best.map(|(_, path)| path)
+}
+
+fn pg_ctl_file_name() -> &'static str {
+    if cfg!(windows) {
+        "pg_ctl.exe"
+    } else {
+        "pg_ctl"
+    }
 }

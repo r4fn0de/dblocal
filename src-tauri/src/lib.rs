@@ -43,6 +43,11 @@ pub fn run() -> Result<(), tauri::Error> {
       std::fs::create_dir_all(&data_dir).ok();
 
       let manager = PgInstanceManager::new(data_dir.clone()).expect("Failed to create PgInstanceManager");
+      let saved_connections = store::list_connections(&app.handle()).unwrap_or_default();
+      let hydrated_count = tauri::async_runtime::block_on(manager.hydrate_from_connections(&saved_connections));
+      if hydrated_count > 0 {
+        eprintln!("hydrated {hydrated_count} local database instance(s) from store");
+      }
       app.manage(LocalDbState { manager, data_dir });
 
       #[cfg(target_os = "macos")]

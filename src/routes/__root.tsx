@@ -11,6 +11,7 @@ import { useState } from "react";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TitleBar } from "@/components/TitleBar";
+import { Toaster } from "@/components/ui/sonner";
 import { motion, AnimatePresence } from "motion/react";
 
 import appCss from "../styles.css?url";
@@ -72,6 +73,7 @@ export const RootComponent: React.FC = () => {
             </TooltipProvider>
           </ThemeProvider>
         </QueryClientProvider>
+        <Toaster position="bottom-right" />
         <Scripts />
       </body>
     </html>

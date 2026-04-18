@@ -29,7 +29,11 @@ interface UseLocalDatabasesReturn {
   start: (id: string) => Promise<LocalDbInfo>;
   pause: (id: string) => Promise<LocalDbInfo>;
   getStatus: (id: string) => Promise<LocalDbInfo>;
-  rotatePassword: (id: string, username: string, password: string) => Promise<LocalDbInfo>;
+  rotatePassword: (
+    id: string,
+    username: string,
+    password: string,
+  ) => Promise<LocalDbInfo>;
 }
 
 function upsertDb(list: LocalDbInfo[], db: LocalDbInfo): LocalDbInfo[] {
@@ -102,18 +106,26 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
 
   const remove = useCallback(
     async (id: string): Promise<void> => {
+      const previousDatabases = databases;
       setDatabases((current) => current.filter((db) => db.id !== id));
-      await invoke("delete_local_db", { id });
-      await refresh();
+      try {
+        await invoke("delete_local_db", { id });
+        await refresh();
+      } catch (err) {
+        setDatabases(previousDatabases);
+        throw err;
+      }
     },
-    [refresh],
+    [databases, refresh],
   );
 
   const start = useCallback(
     async (id: string): Promise<LocalDbInfo> => {
       setDatabases((current) =>
         current.map((db) =>
-          db.id === id ? { ...db, running: true, externally_connectable: false } : db,
+          db.id === id
+            ? { ...db, running: true, externally_connectable: false }
+            : db,
         ),
       );
       const db = await invoke<LocalDbInfo>("start_local_db", { id });
@@ -128,7 +140,9 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
     async (id: string): Promise<LocalDbInfo> => {
       setDatabases((current) =>
         current.map((db) =>
-          db.id === id ? { ...db, running: false, externally_connectable: false } : db,
+          db.id === id
+            ? { ...db, running: false, externally_connectable: false }
+            : db,
         ),
       );
       const db = await invoke<LocalDbInfo>("stop_local_db", { id });
@@ -146,7 +160,11 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
   }, []);
 
   const rotatePassword = useCallback(
-    async (id: string, username: string, password: string): Promise<LocalDbInfo> => {
+    async (
+      id: string,
+      username: string,
+      password: string,
+    ): Promise<LocalDbInfo> => {
       const db = await invoke<LocalDbInfo>("set_local_db_password", {
         id,
         username,

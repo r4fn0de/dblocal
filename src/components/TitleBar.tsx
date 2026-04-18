@@ -26,7 +26,7 @@ function detectPlatform(): Platform {
 }
 
 export function TitleBar() {
-  const [platform, setPlatform] = useState<Platform>("unknown");
+  const [platform] = useState<Platform>(() => detectPlatform());
   const [appWindow, setAppWindow] = useState<AppWindow | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -50,7 +50,6 @@ export function TitleBar() {
 
   // Detect platform + bind to window once
   useEffect(() => {
-    setPlatform(detectPlatform());
     const win = getCurrentWindow();
     setAppWindow(win);
 

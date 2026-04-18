@@ -13,6 +13,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
@@ -100,8 +101,7 @@ function DatabaseConnectionPageContent() {
     start: startLocalDb,
     pause: pauseLocalDb,
     getStatus: getLocalDbStatus,
-  } =
-    useLocalDatabases();
+  } = useLocalDatabases();
   const [activeSection, setActiveSection] =
     useState<SidebarSection>("overview");
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -126,9 +126,8 @@ function DatabaseConnectionPageContent() {
     connectionId: null | string;
   }>(null);
   const [isTogglingLocalDbStatus, setIsTogglingLocalDbStatus] = useState(false);
-  const [copyConnectionStringFeedback, setCopyConnectionStringFeedback] = useState<
-    null | "copied" | "failed"
-  >(null);
+  const [copyConnectionStringFeedback, setCopyConnectionStringFeedback] =
+    useState<null | "copied" | "failed">(null);
 
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
@@ -373,7 +372,9 @@ function DatabaseConnectionPageContent() {
     if (!selectedConnection) return;
 
     try {
-      await navigator.clipboard.writeText(buildConnectionString(selectedConnection));
+      await navigator.clipboard.writeText(
+        buildConnectionString(selectedConnection),
+      );
       setCopyFeedback("copied");
     } catch {
       setCopyFeedback("failed");
@@ -385,7 +386,9 @@ function DatabaseConnectionPageContent() {
   const handleCopyConnectionString = async () => {
     if (!selectedConnection) return;
     try {
-      await navigator.clipboard.writeText(buildConnectionString(selectedConnection));
+      await navigator.clipboard.writeText(
+        buildConnectionString(selectedConnection),
+      );
       setCopyConnectionStringFeedback("copied");
     } catch {
       setCopyConnectionStringFeedback("failed");
@@ -437,9 +440,15 @@ function DatabaseConnectionPageContent() {
   const handleStartLocalDb = async () => {
     if (!selectedConnection || !selectedConnection.is_local) return;
     setIsTogglingLocalDbStatus(true);
+    const toastId = toast.loading("Starting local database...");
     try {
       await startLocalDb(selectedConnection.id);
       await Promise.all([refetchLocalDbStatus(), refetchSchemaSummary()]);
+      toast.success("Database started successfully", { id: toastId });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to start database";
+      toast.error(message, { id: toastId });
     } finally {
       setIsTogglingLocalDbStatus(false);
     }
@@ -448,9 +457,15 @@ function DatabaseConnectionPageContent() {
   const handlePauseLocalDb = async () => {
     if (!selectedConnection || !selectedConnection.is_local) return;
     setIsTogglingLocalDbStatus(true);
+    const toastId = toast.loading("Stopping local database...");
     try {
       await pauseLocalDb(selectedConnection.id);
       await refetchLocalDbStatus();
+      toast.success("Database stopped successfully", { id: toastId });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Failed to stop database";
+      toast.error(message, { id: toastId });
     } finally {
       setIsTogglingLocalDbStatus(false);
     }
@@ -481,8 +496,12 @@ function DatabaseConnectionPageContent() {
         databaseInfo={databaseInfo}
         isLoadingDatabaseInfo={isLoadingDatabaseInfo}
         localDbStatus={isSelectedLocalConnection ? localDbStatus : null}
-        isLoadingLocalDbStatus={isSelectedLocalConnection ? isLoadingLocalDbStatus : false}
-        isTogglingLocalDbStatus={isSelectedLocalConnection ? isTogglingLocalDbStatus : false}
+        isLoadingLocalDbStatus={
+          isSelectedLocalConnection ? isLoadingLocalDbStatus : false
+        }
+        isTogglingLocalDbStatus={
+          isSelectedLocalConnection ? isTogglingLocalDbStatus : false
+        }
         onNewQuery={handleNewQuery}
         onTestConnection={handleTestConnection}
         onViewTables={handleViewTables}
@@ -679,7 +698,12 @@ function DatabaseConnectionPageContent() {
 
         {isTablesSection ? (
           <ResizablePanelGroup className="min-w-0 flex-1">
-            <ResizablePanel defaultSize={230} minSize={230} maxSize={380} className="min-w-0">
+            <ResizablePanel
+              defaultSize={230}
+              minSize={230}
+              maxSize={380}
+              className="min-w-0"
+            >
               <aside className="h-full min-h-0 border-y bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-sm font-medium">Tables</p>
@@ -705,7 +729,10 @@ function DatabaseConnectionPageContent() {
                               : null,
                           );
                           try {
-                            localStorage.setItem(`schema:${connectionId}`, value);
+                            localStorage.setItem(
+                              `schema:${connectionId}`,
+                              value,
+                            );
                           } catch {}
                         }
                       }}
@@ -776,7 +803,9 @@ function DatabaseConnectionPageContent() {
                           onMouseEnter={() =>
                             prefetchTable(table.schema, table.name)
                           }
-                          onFocus={() => prefetchTable(table.schema, table.name)}
+                          onFocus={() =>
+                            prefetchTable(table.schema, table.name)
+                          }
                           className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
                             isSelected ? "bg-muted" : "hover:bg-muted/60"
                           }`}

@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   HardDrive,
+  Loader2,
   Lock,
   Pause,
   Play,
@@ -145,7 +146,10 @@ export function DatabaseOverview({
             </div>
             <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
               {connection.is_local && (
-                <Badge variant="outline" className="font-mono text-[10px] h-5 px-1.5">
+                <Badge
+                  variant="outline"
+                  className="font-mono text-[10px] h-5 px-1.5"
+                >
                   LOCAL
                 </Badge>
               )}
@@ -155,28 +159,50 @@ export function DatabaseOverview({
                 </Badge>
               )}
               {connection.postgres_version && (
-                <Badge variant="secondary" className="font-mono text-[10px] h-5 px-1.5">
+                <Badge
+                  variant="secondary"
+                  className="font-mono text-[10px] h-5 px-1.5"
+                >
                   PG {connection.postgres_version}
                 </Badge>
               )}
-              <Badge variant="outline" className="font-mono text-[10px] h-5 px-1.5">
+              <Badge
+                variant="outline"
+                className="font-mono text-[10px] h-5 px-1.5"
+              >
                 {connection.ssl_mode}
               </Badge>
             </div>
           </div>
           <p className="font-mono text-xs text-muted-foreground truncate">
-            {connection.username}@{connection.host}:{connection.port}/{connection.database}
+            {connection.username}@{connection.host}:{connection.port}/
+            {connection.database}
           </p>
           <div className="flex items-center gap-1">
-            <Button size="sm" variant="ghost" onClick={onNewQuery} className="gap-1.5 h-7 text-xs">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onNewQuery}
+              className="gap-1.5 h-7 text-xs"
+            >
               <Terminal className="h-3 w-3" />
               Query
             </Button>
-            <Button size="sm" variant="ghost" onClick={onViewTables} className="gap-1.5 h-7 text-xs">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onViewTables}
+              className="gap-1.5 h-7 text-xs"
+            >
               <Table2 className="h-3 w-3" />
               Tables
             </Button>
-            <Button size="sm" variant="ghost" onClick={onTestConnection} className="gap-1.5 h-7 text-xs text-muted-foreground">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onTestConnection}
+              className="gap-1.5 h-7 text-xs text-muted-foreground"
+            >
               <RefreshCw className="h-3 w-3" />
             </Button>
             {isLocal && (
@@ -187,7 +213,12 @@ export function DatabaseOverview({
                 className="gap-1.5 h-7 text-xs"
                 disabled={isLoadingLocalDbStatus || isTogglingLocalDbStatus}
               >
-                {isRunning ? (
+                {isTogglingLocalDbStatus ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {isRunning ? "Stopping..." : "Starting..."}
+                  </>
+                ) : isRunning ? (
                   <>
                     <Pause className="h-3 w-3" />
                     Pause
@@ -299,23 +330,13 @@ export function DatabaseOverview({
               Overview
             </p>
           </div>
-          <div className={`grid grid-cols-2 gap-2 ${tablesWithRls > 0 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-            <StatCard
-              label="Schemas"
-              value={totalSchemas}
-              icon={Database}
-            />
-            <StatCard
-              label="Tables"
-              value={totalTables}
-              icon={Table2}
-            />
+          <div
+            className={`grid grid-cols-2 gap-2 ${tablesWithRls > 0 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}
+          >
+            <StatCard label="Schemas" value={totalSchemas} icon={Database} />
+            <StatCard label="Tables" value={totalTables} icon={Table2} />
             {tablesWithRls > 0 && (
-              <StatCard
-                label="RLS enabled"
-                value={tablesWithRls}
-                icon={Lock}
-              />
+              <StatCard label="RLS enabled" value={tablesWithRls} icon={Lock} />
             )}
             <StatCard
               label="Size"
@@ -348,13 +369,17 @@ export function DatabaseOverview({
                     </p>
                   </div>
                   <div className="px-3 py-2.5">
-                    <p className="text-[11px] text-muted-foreground">Encoding</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Encoding
+                    </p>
                     <p className="font-mono text-xs font-medium text-foreground">
                       {databaseInfo.encoding}
                     </p>
                   </div>
                   <div className="px-3 py-2.5">
-                    <p className="text-[11px] text-muted-foreground">Timezone</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Timezone
+                    </p>
                     <p className="font-mono text-xs font-medium text-foreground">
                       {databaseInfo.timezone}
                     </p>
@@ -372,7 +397,10 @@ export function DatabaseOverview({
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Schemas
               </p>
-              <Badge variant="secondary" className="font-mono text-[10px] h-5 px-1.5">
+              <Badge
+                variant="secondary"
+                className="font-mono text-[10px] h-5 px-1.5"
+              >
                 {schemasWithCounts.length}
               </Badge>
             </div>
@@ -384,7 +412,9 @@ export function DatabaseOverview({
                   onClick={() => onViewTables()}
                   className="group w-full flex items-center gap-2.5 py-2.5 px-3 first:rounded-t-lg last:rounded-b-lg hover:bg-muted/30 transition-colors text-left text-sm"
                 >
-                  <span className="flex-1 truncate font-medium">{schema.name}</span>
+                  <span className="flex-1 truncate font-medium">
+                    {schema.name}
+                  </span>
                   <span className="rounded-md bg-muted/60 px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
                     {schema.count}
                   </span>

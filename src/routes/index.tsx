@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Database, HardDrive, Plus, Search } from "lucide-react";
+import { Database, HardDrive, Loader2, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { ConnectionForm } from "@/components/ConnectionForm";
 import { ConnectionList } from "@/components/ConnectionList";
 import {
@@ -54,6 +55,7 @@ export function Home() {
   const [isSaving, setIsSaving] = useState(false);
   const [isCreatingLocalDb, setIsCreatingLocalDb] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -100,9 +102,14 @@ export function Home() {
       createdDbId = db.id;
       const parsed = new URL(db.connection_string);
       const database =
-        parsed.pathname.replace(/^\//, "") || db.database_name || input.databaseName || input.name;
+        parsed.pathname.replace(/^\//, "") ||
+        db.database_name ||
+        input.databaseName ||
+        input.name;
       const port = Number(parsed.port || "5432");
-      const username = decodeURIComponent(parsed.username || db.username || input.username || "postgres");
+      const username = decodeURIComponent(
+        parsed.username || db.username || input.username || "postgres",
+      );
       const password = decodeURIComponent(parsed.password || "");
 
       const localConnection: ConnectionInput = {
@@ -183,23 +190,38 @@ export function Home() {
   };
 
   const handleConfirmDelete = async () => {
-    if (!pendingDeleteId) return;
+    if (!pendingDeleteId || isDeleting) return;
     const connectionToDelete =
       connections.find((c) => c.id === pendingDeleteId) ?? null;
 
-    if (connectionToDelete?.is_local) {
-      await removeLocalDb(pendingDeleteId);
+    setIsDeleting(true);
+    try {
+      if (connectionToDelete?.is_local) {
+        await removeLocalDb(pendingDeleteId);
+      }
+      await deleteConnection(pendingDeleteId);
+      toast.success(
+        connectionToDelete?.is_local
+          ? "Local database deleted successfully"
+          : "Connection removed successfully",
+      );
+      setPendingDeleteId(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to delete. Please try again.",
+      );
+    } finally {
+      setIsDeleting(false);
     }
-
-    await deleteConnection(pendingDeleteId);
-    setPendingDeleteId(null);
   };
 
   const pendingDeleteName = pendingDeleteId
-    ? connections.find((c) => c.id === pendingDeleteId)?.name ?? null
+    ? (connections.find((c) => c.id === pendingDeleteId)?.name ?? null)
     : null;
   const pendingDeleteConnection = pendingDeleteId
-    ? connections.find((c) => c.id === pendingDeleteId) ?? null
+    ? (connections.find((c) => c.id === pendingDeleteId) ?? null)
     : null;
   const isPendingDeleteLocal = pendingDeleteConnection?.is_local === true;
 
@@ -290,8 +312,13 @@ export function Home() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmDelete}>
+            <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              disabled={isDeleting}
+              className="gap-2"
+            >
+              {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>
