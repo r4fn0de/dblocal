@@ -82,7 +82,7 @@ export function TitleBar() {
 
   const tabsSlot = (
     <div
-      className="min-w-0 flex-1 h-full flex items-end gap-1 pl-2"
+      className="min-w-0 flex-1 h-full flex items-end gap-1 pl-0"
       data-tauri-drag-region={false}
     >
       <ConnectionTabs />

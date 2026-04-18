@@ -1,11 +1,14 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+export type ConnectionProvider = "neon" | "supabase" | "url" | "direct";
+
 export interface ConnectionTab {
   id: string;
   name: string;
   isLocal?: boolean;
   color?: string;
+  provider?: ConnectionProvider;
 }
 
 interface ConnectionTabsState {

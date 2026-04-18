@@ -3,11 +3,44 @@ import {
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router";
-import { Database, HardDrive, X } from "lucide-react";
+import { Globe, HardDrive, Server, X } from "lucide-react";
+import { Neon } from "@/components/icons/Neon";
+import { Supabase } from "@/components/icons/Supabase";
+import type { ConnectionProvider } from "@/lib/stores/connection-tabs";
+import type { Connection } from "@/lib/types";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useConnections } from "@/hooks/useConnections";
 import { useConnectionTabsStore } from "@/lib/stores/connection-tabs";
 import { cn } from "@/lib/utils";
+
+function resolveProviderHost(conn: Connection): string {
+  if (conn.url) {
+    try {
+      return new URL(conn.url).hostname.toLowerCase();
+    } catch {
+      // fall back to parsed host from backend when URL cannot be parsed.
+    }
+  }
+  return conn.host.toLowerCase();
+}
+
+function detectConnectionProvider(conn: Connection): ConnectionProvider {
+  const host = resolveProviderHost(conn);
+
+  if (host.includes("neon.tech")) {
+    return "neon";
+  }
+
+  if (
+    host.includes("supabase.co") ||
+    host.includes("supabase.com") ||
+    host.includes("supabase.in")
+  ) {
+    return "supabase";
+  }
+
+  return conn.url ? "url" : "direct";
+}
 
 export function ConnectionTabs() {
   const { tabs, activeTabId, removeTab, setActiveTab } =
@@ -137,7 +170,7 @@ export function ConnectionTabs() {
       role="tablist"
       aria-label="Connection tabs"
       onWheel={handleWheel}
-      className="flex items-end h-full gap-1 overflow-x-auto scrollbar-none pr-1"
+      className="flex items-center h-full gap-1 overflow-x-auto scrollbar-none pl-0 pr-1 pt-2 pb-2"
       data-tauri-drag-region={false}
     >
       {tabs.map((tab) => {
@@ -158,7 +191,7 @@ export function ConnectionTabs() {
             onMouseDown={(e) => handleMouseDown(e, tab.id)}
             className={cn(
               "group relative flex items-center gap-1.5 h-[32px] px-2.5 pr-1 text-xs font-medium transition-all",
-              "rounded-t-lg shrink-0 outline-none cursor-default",
+              "rounded-lg shrink-0 outline-none cursor-default",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
               isActive
                 ? "bg-background text-foreground"
@@ -168,41 +201,25 @@ export function ConnectionTabs() {
             title={tab.name}
             data-tauri-drag-region={false}
           >
-            {/* Color indicator dot */}
-            {colorDot ? (
+            {/* Provider icon or color indicator */}
+            {tab.provider === "neon" ? (
+              <Neon className="h-3.5 w-3.5 shrink-0" />
+            ) : tab.provider === "supabase" ? (
+              <Supabase className="h-3.5 w-3.5 shrink-0" />
+            ) : tab.isLocal ? (
+              <HardDrive className="h-3 w-3 shrink-0 text-green-500" />
+            ) : colorDot ? (
               <span
                 className="h-2 w-2 rounded-full shrink-0"
                 style={{ backgroundColor: colorDot }}
               />
-            ) : tab.isLocal ? (
-              <HardDrive className="h-3 w-3 shrink-0 text-green-500" />
+            ) : tab.provider === "url" ? (
+              <Globe className="h-3 w-3 shrink-0 text-muted-foreground" />
             ) : (
-              <Database className="h-3 w-3 shrink-0 text-muted-foreground" />
+              <Server className="h-3 w-3 shrink-0 text-muted-foreground" />
             )}
 
             <span className="truncate max-w-[140px]">{tab.name}</span>
-
-            {/* Fluid corner masks for active tab */}
-            {isActive && (
-              <>
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute bottom-0 left-[-8px] h-2 w-2"
-                  style={{
-                    borderBottomRightRadius: "8px",
-                    boxShadow: "4px 4px 0 0 var(--background)",
-                  }}
-                />
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute bottom-0 right-[-8px] h-2 w-2"
-                  style={{
-                    borderBottomLeftRadius: "8px",
-                    boxShadow: "-4px 4px 0 0 var(--background)",
-                  }}
-                />
-              </>
-            )}
 
             {/* Close button */}
             <button
@@ -258,6 +275,7 @@ export function useConnectionTabSync() {
       name: conn?.name ?? currentConnectionId.slice(0, 8),
       isLocal: conn?.is_local,
       color: conn?.color,
+      provider: conn ? detectConnectionProvider(conn) : undefined,
     });
   }, [currentConnectionId, knownTabIds, connections, isLoading, addTab]);
 }
