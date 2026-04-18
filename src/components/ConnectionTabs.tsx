@@ -171,7 +171,6 @@ export function ConnectionTabs() {
       aria-label="Connection tabs"
       onWheel={handleWheel}
       className="flex items-center h-full gap-1 overflow-x-auto scrollbar-none pl-0 pr-1 pt-2 pb-2"
-      data-tauri-drag-region={false}
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
