@@ -1,5 +1,5 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronLeft,
@@ -7,19 +7,51 @@ import {
   Database,
   Lock,
   LockOpen,
+  Pencil,
+  Plus,
   RefreshCw,
   Settings,
   Table2,
   Terminal,
+  Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { DatabaseOverview } from "@/components/DatabaseOverview";
+import { DatabaseSettings } from "@/components/DatabaseSettings";
 import { SqlEditor } from "@/components/SqlEditor";
 import { SqlWorkspaceSidebar } from "@/components/SqlWorkspaceSidebar";
 import { TableDataEditor } from "@/components/TableDataEditor";
-import { DatabaseOverview } from "@/components/DatabaseOverview";
+import {
+  AddColumnDialog,
+  AlterColumnTypeDialog,
+  CreateIndexDialog,
+  CreateSchemaDialog,
+  CreateTableDialog,
+  DropColumnDialog,
+  DropTableDialog,
+  ImportCsvDialog,
+  RenameColumnDialog,
+  RenameTableDialog,
+  SetColumnDefaultDialog,
+  SetColumnNullableDialog,
+} from "@/components/TableDdlDialogs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   ResizableHandle,
@@ -94,6 +126,17 @@ function DatabaseConnectionPageContent() {
     tableTruncate,
     tableFkLookup,
     getDatabaseInfo,
+    createTable,
+    dropTable,
+    renameTable,
+    addColumn,
+    createSchema,
+    createIndex,
+    dropColumn,
+    renameColumn,
+    alterColumnType,
+    setColumnDefault,
+    setColumnNullable,
   } = useConnections();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -129,6 +172,52 @@ function DatabaseConnectionPageContent() {
   const [copyConnectionStringFeedback, setCopyConnectionStringFeedback] =
     useState<null | "copied" | "failed">(null);
 
+  // DDL dialog state
+  const [isCreateTableOpen, setIsCreateTableOpen] = useState(false);
+  const [ddlDropTarget, setDdlDropTarget] = useState<{
+    schema: string;
+    name: string;
+  } | null>(null);
+  const [ddlRenameTarget, setDdlRenameTarget] = useState<{
+    schema: string;
+    name: string;
+  } | null>(null);
+  const [ddlAddColumnTarget, setDdlAddColumnTarget] = useState<{
+    schema: string;
+    name: string;
+  } | null>(null);
+  const [isCreateSchemaOpen, setIsCreateSchemaOpen] = useState(false);
+  const [isCreateIndexOpen, setIsCreateIndexOpen] = useState(false);
+  const [isImportCsvOpen, setIsImportCsvOpen] = useState(false);
+  const [ddlDropColumnTarget, setDdlDropColumnTarget] = useState<{
+    schema: string;
+    table: string;
+    column: string;
+  } | null>(null);
+  const [ddlRenameColumnTarget, setDdlRenameColumnTarget] = useState<{
+    schema: string;
+    table: string;
+    column: string;
+  } | null>(null);
+  const [ddlAlterColumnTypeTarget, setDdlAlterColumnTypeTarget] = useState<{
+    schema: string;
+    table: string;
+    column: string;
+    currentType: string;
+  } | null>(null);
+  const [ddlSetColumnDefaultTarget, setDdlSetColumnDefaultTarget] = useState<{
+    schema: string;
+    table: string;
+    column: string;
+    currentDefault: null | string;
+  } | null>(null);
+  const [ddlSetColumnNullableTarget, setDdlSetColumnNullableTarget] = useState<{
+    schema: string;
+    table: string;
+    column: string;
+    isNullable: boolean;
+  } | null>(null);
+
   const selectedConnection = useMemo(
     () => connections.find((connection) => connection.id === connectionId),
     [connectionId, connections],
@@ -138,6 +227,7 @@ function DatabaseConnectionPageContent() {
   const isTablesSection = activeSection === "tables";
   const isSqlEditorSection = activeSection === "sql-editor";
   const isOverviewSection = activeSection === "overview";
+  const isSettingsSection = activeSection === "settings";
   const isSelectedLocalConnection = selectedConnection?.is_local === true;
 
   // Summary: apenas nomes de schemas/tabelas (carregamento rápido).
@@ -368,6 +458,51 @@ function DatabaseConnectionPageContent() {
     }
   };
 
+  /**
+   * Invalida caches de schema após uma mudança DDL bem sucedida.
+   * Chamado pelos dialogs de create/drop/rename table.
+   */
+  const handleDdlSuccess = useCallback(async () => {
+    await Promise.all([
+      refetchSchemaSummary(),
+      queryClient.invalidateQueries({
+        queryKey: ["table-details", selectedConnection?.id],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["table-rows", selectedConnection?.id],
+      }),
+    ]);
+  }, [refetchSchemaSummary, queryClient, selectedConnection?.id]);
+
+  /**
+   * Handler chamado quando uma tabela é dropada via dialog.
+   * Além de invalidar o cache, precisamos mover a seleção para outra tabela
+   * se a dropada era a atualmente selecionada.
+   */
+  const handleDropTableSuccess = useCallback(
+    async (droppedKey: string) => {
+      await handleDdlSuccess();
+      if (selectedTableKey === droppedKey) {
+        setSelectedTableKey(null);
+      }
+    },
+    [handleDdlSuccess, selectedTableKey],
+  );
+
+  /**
+   * Handler chamado quando uma tabela é renomeada.
+   * Ajusta a seleção para apontar para o novo nome.
+   */
+  const handleRenameTableSuccess = useCallback(
+    async (oldKey: string, newKey: string) => {
+      await handleDdlSuccess();
+      if (selectedTableKey === oldKey) {
+        setSelectedTableKey(newKey);
+      }
+    },
+    [handleDdlSuccess, selectedTableKey],
+  );
+
   const handleCopyConnection = async () => {
     if (!selectedConnection) return;
 
@@ -528,6 +663,50 @@ function DatabaseConnectionPageContent() {
         onOpenRelatedTable={(schemaName, tableName) =>
           setSelectedTableKey(`${schemaName}.${tableName}`)
         }
+        onRequestAddColumn={() =>
+          setDdlAddColumnTarget({
+            schema: tableForEditor.schema,
+            name: tableForEditor.name,
+          })
+        }
+        onRequestDropColumn={(columnName) =>
+          setDdlDropColumnTarget({
+            schema: tableForEditor.schema,
+            table: tableForEditor.name,
+            column: columnName,
+          })
+        }
+        onRequestRenameColumn={(columnName) =>
+          setDdlRenameColumnTarget({
+            schema: tableForEditor.schema,
+            table: tableForEditor.name,
+            column: columnName,
+          })
+        }
+        onRequestAlterColumnType={(column) =>
+          setDdlAlterColumnTypeTarget({
+            schema: tableForEditor.schema,
+            table: tableForEditor.name,
+            column: column.name,
+            currentType: column.data_type,
+          })
+        }
+        onRequestSetColumnDefault={(column) =>
+          setDdlSetColumnDefaultTarget({
+            schema: tableForEditor.schema,
+            table: tableForEditor.name,
+            column: column.name,
+            currentDefault: column.column_default,
+          })
+        }
+        onRequestSetColumnNullable={(column) =>
+          setDdlSetColumnNullableTarget({
+            schema: tableForEditor.schema,
+            table: tableForEditor.name,
+            column: column.name,
+            isNullable: column.is_nullable,
+          })
+        }
       />
     ) : isTablesSection && selectedConnection && selectedTableRef ? (
       <div className="h-full flex items-center justify-center px-4">
@@ -559,6 +738,11 @@ function DatabaseConnectionPageContent() {
         showWorkspaceSidebar={false}
         loadRequest={sqlLoadRequest}
       />
+    ) : isSettingsSection && selectedConnection ? (
+      <DatabaseSettings
+        connection={selectedConnection}
+        localDb={isSelectedLocalConnection ? (localDbStatus ?? null) : null}
+      />
     ) : (
       <div className="h-full flex items-center justify-center px-4">
         <div className="text-center max-w-md">
@@ -572,7 +756,7 @@ function DatabaseConnectionPageContent() {
   return (
     <div className="h-full flex flex-col">
       <div className="flex-1 flex min-h-0">
-        <aside className="w-11 min-h-0 bg-background border rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
+        <aside className="w-11 min-h-0 bg-background border-x border-b rounded-l-lg py-3 px-2 flex flex-col items-center gap-1">
           <Tooltip>
             <TooltipTrigger
               render={
@@ -704,12 +888,57 @@ function DatabaseConnectionPageContent() {
               maxSize={380}
               className="min-w-0"
             >
-              <aside className="h-full min-h-0 border-y bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
+              <aside className="h-full min-h-0 border-x border-b bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-sm font-medium">Tables</p>
-                  {isLoadingSchema && (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                  )}
+                  <div className="flex items-center gap-1">
+                    {isLoadingSchema && (
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            disabled={!selectedSchema}
+                          />
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" side="bottom">
+                        <DropdownMenuItem
+                          onClick={() => setIsCreateSchemaOpen(true)}
+                        >
+                          <Database className="h-3.5 w-3.5" />
+                          Create schema
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setIsCreateTableOpen(true)}
+                        >
+                          <Table2 className="h-3.5 w-3.5" />
+                          Create table
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setIsCreateIndexOpen(true)}
+                          disabled={!selectedTableRef}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Create index
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => setIsImportCsvOpen(true)}
+                          disabled={!selectedTableRef}
+                        >
+                          <Terminal className="h-3.5 w-3.5" />
+                          Import CSV
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
                 </div>
 
                 {schemaSummary &&
@@ -796,41 +1025,65 @@ function DatabaseConnectionPageContent() {
                       const key = `${table.schema}.${table.name}`;
                       const isSelected = selectedTableKey === key;
                       return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => setSelectedTableKey(key)}
-                          onMouseEnter={() =>
-                            prefetchTable(table.schema, table.name)
-                          }
-                          onFocus={() =>
-                            prefetchTable(table.schema, table.name)
-                          }
-                          className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                            isSelected ? "bg-muted" : "hover:bg-muted/60"
-                          }`}
-                          style={{
-                            height: `${virtualRow.size}px`,
-                            transform: `translateY(${virtualRow.start}px)`,
-                          }}
-                        >
-                          <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                          <span className="flex-1 truncate">{table.name}</span>
-                          <Tooltip>
-                            <TooltipTrigger
-                              render={<span className="inline-flex shrink-0" />}
+                        <ContextMenu key={key}>
+                          <ContextMenuTrigger
+                            render={
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTableKey(key)}
+                                onMouseEnter={() =>
+                                  prefetchTable(table.schema, table.name)
+                                }
+                                onFocus={() =>
+                                  prefetchTable(table.schema, table.name)
+                                }
+                                className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                                  isSelected ? "bg-muted" : "hover:bg-muted/60"
+                                }`}
+                                style={{
+                                  height: `${virtualRow.size}px`,
+                                  transform: `translateY(${virtualRow.start}px)`,
+                                }}
+                              >
+                                <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                                <span className="flex-1 truncate">
+                                  {table.name}
+                                </span>
+                                {table.has_rls ? (
+                                  <Lock className="h-3 w-3 text-cyan-500" />
+                                ) : (
+                                  <LockOpen className="h-3 w-3 text-muted-foreground/30" />
+                                )}
+                              </button>
+                            }
+                          />
+                          <ContextMenuContent>
+                            <ContextMenuItem
+                              onClick={() =>
+                                setDdlRenameTarget({
+                                  schema: table.schema,
+                                  name: table.name,
+                                })
+                              }
                             >
-                              {table.has_rls ? (
-                                <Lock className="h-3 w-3 text-cyan-500" />
-                              ) : (
-                                <LockOpen className="h-3 w-3 text-muted-foreground/30" />
-                              )}
-                            </TooltipTrigger>
-                            <TooltipContent side="top">
-                              {table.has_rls ? "RLS enabled" : "RLS disabled"}
-                            </TooltipContent>
-                          </Tooltip>
-                        </button>
+                              <Pencil className="h-3.5 w-3.5" />
+                              Rename table
+                            </ContextMenuItem>
+                            <ContextMenuSeparator />
+                            <ContextMenuItem
+                              variant="destructive"
+                              onClick={() =>
+                                setDdlDropTarget({
+                                  schema: table.schema,
+                                  name: table.name,
+                                })
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Drop table
+                            </ContextMenuItem>
+                          </ContextMenuContent>
+                        </ContextMenu>
                       );
                     })}
                   </div>
@@ -841,7 +1094,7 @@ function DatabaseConnectionPageContent() {
             <ResizableHandle withHandle />
 
             <ResizablePanel defaultSize={76} minSize={35} className="min-w-0">
-              <main className="h-full min-w-0 min-h-0 bg-background border-y border-r rounded-r-lg overflow-hidden">
+              <main className="h-full min-w-0 min-h-0 bg-background border-x border-b rounded-r-lg overflow-hidden">
                 {mainContent}
               </main>
             </ResizablePanel>
@@ -858,12 +1111,185 @@ function DatabaseConnectionPageContent() {
               />
             )}
 
-            <main className="flex-1 min-w-0 min-h-0 bg-background border rounded-r-lg overflow-hidden">
+            <main className="flex-1 min-w-0 min-h-0 bg-background border-x border-b rounded-r-lg overflow-hidden">
               {mainContent}
             </main>
           </>
         )}
       </div>
+
+      {/* DDL dialogs — renderizados fora do layout flex pra não afetar o grid */}
+      {selectedConnection && selectedSchema && (
+        <CreateTableDialog
+          isOpen={isCreateTableOpen}
+          onClose={() => setIsCreateTableOpen(false)}
+          connectionId={selectedConnection.id}
+          schema={selectedSchema}
+          createTable={createTable}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlDropTarget && (
+        <DropTableDialog
+          isOpen
+          onClose={() => setDdlDropTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlDropTarget.schema}
+          tableName={ddlDropTarget.name}
+          dropTable={dropTable}
+          onSuccess={() => {
+            void handleDropTableSuccess(
+              `${ddlDropTarget.schema}.${ddlDropTarget.name}`,
+            );
+          }}
+        />
+      )}
+      {selectedConnection && ddlRenameTarget && (
+        <RenameTableDialog
+          isOpen
+          onClose={() => setDdlRenameTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlRenameTarget.schema}
+          currentName={ddlRenameTarget.name}
+          renameTable={renameTable}
+          onSuccess={() => {
+            // Nome novo é capturado dentro do dialog via setState local; aqui
+            // só conseguimos o antigo. Após o refetch, o listener do schema
+            // summary vai sincronizar a sidebar. Mantemos a seleção antiga
+            // invalidada implicitamente pelo handleDdlSuccess; se o usuário
+            // quiser ver a nova tabela, basta clicar nela.
+            void handleRenameTableSuccess(
+              `${ddlRenameTarget.schema}.${ddlRenameTarget.name}`,
+              `${ddlRenameTarget.schema}.${ddlRenameTarget.name}`,
+            );
+          }}
+        />
+      )}
+      {selectedConnection && ddlAddColumnTarget && (
+        <AddColumnDialog
+          isOpen
+          onClose={() => setDdlAddColumnTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlAddColumnTarget.schema}
+          tableName={ddlAddColumnTarget.name}
+          addColumn={addColumn}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlDropColumnTarget && (
+        <DropColumnDialog
+          isOpen
+          onClose={() => setDdlDropColumnTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlDropColumnTarget.schema}
+          tableName={ddlDropColumnTarget.table}
+          columnName={ddlDropColumnTarget.column}
+          dropColumn={dropColumn}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlRenameColumnTarget && (
+        <RenameColumnDialog
+          isOpen
+          onClose={() => setDdlRenameColumnTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlRenameColumnTarget.schema}
+          tableName={ddlRenameColumnTarget.table}
+          currentName={ddlRenameColumnTarget.column}
+          renameColumn={renameColumn}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlAlterColumnTypeTarget && (
+        <AlterColumnTypeDialog
+          isOpen
+          onClose={() => setDdlAlterColumnTypeTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlAlterColumnTypeTarget.schema}
+          tableName={ddlAlterColumnTypeTarget.table}
+          columnName={ddlAlterColumnTypeTarget.column}
+          currentType={ddlAlterColumnTypeTarget.currentType}
+          alterColumnType={alterColumnType}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlSetColumnDefaultTarget && (
+        <SetColumnDefaultDialog
+          isOpen
+          onClose={() => setDdlSetColumnDefaultTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlSetColumnDefaultTarget.schema}
+          tableName={ddlSetColumnDefaultTarget.table}
+          columnName={ddlSetColumnDefaultTarget.column}
+          currentDefault={ddlSetColumnDefaultTarget.currentDefault}
+          setColumnDefault={setColumnDefault}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && ddlSetColumnNullableTarget && (
+        <SetColumnNullableDialog
+          isOpen
+          onClose={() => setDdlSetColumnNullableTarget(null)}
+          connectionId={selectedConnection.id}
+          schema={ddlSetColumnNullableTarget.schema}
+          tableName={ddlSetColumnNullableTarget.table}
+          columnName={ddlSetColumnNullableTarget.column}
+          isCurrentlyNullable={ddlSetColumnNullableTarget.isNullable}
+          setColumnNullable={setColumnNullable}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && selectedSchema && (
+        <CreateSchemaDialog
+          isOpen={isCreateSchemaOpen}
+          onClose={() => setIsCreateSchemaOpen(false)}
+          connectionId={selectedConnection.id}
+          createSchema={createSchema}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && selectedSchema && (
+        <CreateIndexDialog
+          isOpen={isCreateIndexOpen}
+          onClose={() => setIsCreateIndexOpen(false)}
+          connectionId={selectedConnection.id}
+          schema={selectedSchema}
+          defaultTableName={selectedTableRef?.name ?? ""}
+          createIndex={createIndex}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
+      {selectedConnection && selectedSchema && (
+        <ImportCsvDialog
+          isOpen={isImportCsvOpen}
+          onClose={() => setIsImportCsvOpen(false)}
+          connectionId={selectedConnection.id}
+          schema={selectedSchema}
+          defaultTableName={selectedTableRef?.name ?? ""}
+          tableSaveChanges={tableSaveChanges}
+          onSuccess={() => {
+            void handleDdlSuccess();
+          }}
+        />
+      )}
     </div>
   );
 }

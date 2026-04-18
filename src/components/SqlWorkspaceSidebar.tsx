@@ -43,7 +43,7 @@ export function SqlWorkspaceSidebar({
   );
 
   return (
-    <aside className="w-72 border-y border-r bg-background/95 min-h-0 flex flex-col">
+    <aside className="w-72 border-x border-b bg-background/95 min-h-0 flex flex-col">
       <div className="px-3 py-2 border-b flex items-center justify-between gap-2">
         <p className="text-sm font-medium truncate">{connectionName}</p>
         <Button variant="ghost" size="icon-xs" onClick={onNewQuery}>

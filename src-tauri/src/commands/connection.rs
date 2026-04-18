@@ -273,11 +273,11 @@ impl Default for ConnectionState {
   }
 }
 
-fn quote_identifier(input: &str) -> String {
+pub(crate) fn quote_identifier(input: &str) -> String {
   format!("\"{}\"", input.replace('"', "\"\""))
 }
 
-fn quote_qualified_table(schema: &str, table: &str) -> String {
+pub(crate) fn quote_qualified_table(schema: &str, table: &str) -> String {
   format!("{}.{}", quote_identifier(schema), quote_identifier(table))
 }
 
@@ -432,7 +432,7 @@ fn ensure_column_exists(context: &TableContext, column: &str) -> Result<(), AppE
   }
 }
 
-async fn get_or_create_pool(
+pub(crate) async fn get_or_create_pool(
   app: &AppHandle,
   state: &State<'_, ConnectionState>,
   connection_id: &str,

@@ -1,4 +1,9 @@
 import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
   ChevronLeft,
   ChevronRight,
   Columns3,
@@ -15,11 +20,6 @@ import {
   Wand,
 } from "lucide-react";
 import {
-  keepPreviousData,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import {
   useCallback,
   useDeferredValue,
   useEffect,
@@ -27,6 +27,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { CellExpandPopover } from "@/components/CellExpandPopover";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,7 +38,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { CellExpandPopover } from "@/components/CellExpandPopover";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -86,6 +86,13 @@ interface TableDataEditorProps {
   }) => Promise<FkLookupResponse>;
   onOpenRelatedTable?: (schema: string, table: string) => void;
   isSwitchingTable?: boolean;
+  /** Opcional: abre o dialog de criação de coluna. Se não passado, botão não aparece. */
+  onRequestAddColumn?: () => void;
+  onRequestDropColumn?: (columnName: string) => void;
+  onRequestRenameColumn?: (columnName: string) => void;
+  onRequestAlterColumnType?: (column: SchemaColumn) => void;
+  onRequestSetColumnDefault?: (column: SchemaColumn) => void;
+  onRequestSetColumnNullable?: (column: SchemaColumn) => void;
 }
 
 type RowRecord = Record<string, unknown>;
@@ -237,6 +244,12 @@ export function TableDataEditor({
   tableFkLookup,
   onOpenRelatedTable,
   isSwitchingTable = false,
+  onRequestAddColumn,
+  onRequestDropColumn,
+  onRequestRenameColumn,
+  onRequestAlterColumnType,
+  onRequestSetColumnDefault,
+  onRequestSetColumnNullable,
 }: TableDataEditorProps) {
   const tableRef = useMemo<TableRef>(
     () => ({ connectionId, schema: table.schema, table: table.name }),
@@ -504,6 +517,20 @@ export function TableDataEditor({
     }
     return map;
   }, [table.columns]);
+
+  const [ddlColumnName, setDdlColumnName] = useState(
+    table.columns[0]?.name ?? "",
+  );
+
+  useEffect(() => {
+    if (table.columns.length === 0) {
+      setDdlColumnName("");
+      return;
+    }
+    if (!table.columns.some((c) => c.name === ddlColumnName)) {
+      setDdlColumnName(table.columns[0].name);
+    }
+  }, [ddlColumnName, table.columns]);
 
   const defaultColumnWidths = useMemo(() => {
     const map: Record<string, number> = {};
@@ -1153,10 +1180,91 @@ export function TableDataEditor({
             </DropdownMenuContent>
           </DropdownMenu>
 
+          {(onRequestDropColumn ||
+            onRequestRenameColumn ||
+            onRequestAlterColumnType ||
+            onRequestSetColumnDefault ||
+            onRequestSetColumnNullable) && (
+            <div className="flex items-center gap-2">
+              <select
+                className="h-8 rounded-lg border bg-background px-2 text-xs"
+                value={ddlColumnName}
+                onChange={(event) => setDdlColumnName(event.target.value)}
+              >
+                {table.columns.map((column) => (
+                  <option key={column.name} value={column.name}>
+                    {column.name}
+                  </option>
+                ))}
+              </select>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button variant="outline" size="sm" />}
+                >
+                  <Wand className="h-3.5 w-3.5" />
+                  Column DDL
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem
+                    disabled={!ddlColumnName || !onRequestRenameColumn}
+                    onClick={() =>
+                      ddlColumnName && onRequestRenameColumn?.(ddlColumnName)
+                    }
+                  >
+                    Rename column
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!ddlColumnName || !onRequestAlterColumnType}
+                    onClick={() => {
+                      const column = columnMap[ddlColumnName];
+                      if (column) onRequestAlterColumnType?.(column);
+                    }}
+                  >
+                    Alter column type
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!ddlColumnName || !onRequestSetColumnDefault}
+                    onClick={() => {
+                      const column = columnMap[ddlColumnName];
+                      if (column) onRequestSetColumnDefault?.(column);
+                    }}
+                  >
+                    Set / Drop default
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!ddlColumnName || !onRequestSetColumnNullable}
+                    onClick={() => {
+                      const column = columnMap[ddlColumnName];
+                      if (column) onRequestSetColumnNullable?.(column);
+                    }}
+                  >
+                    Set / Drop NOT NULL
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!ddlColumnName || !onRequestDropColumn}
+                    onClick={() =>
+                      ddlColumnName && onRequestDropColumn?.(ddlColumnName)
+                    }
+                  >
+                    Drop column
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )}
+
           <Button variant="default" size="sm" onClick={handleAddDraftRecord}>
             <Plus className="h-3.5 w-3.5" />
             Add record
           </Button>
+
+          {onRequestAddColumn && (
+            <Button variant="outline" size="sm" onClick={onRequestAddColumn}>
+              <Plus className="h-3.5 w-3.5" />
+              Add column
+            </Button>
+          )}
 
           <Button
             variant="outline"

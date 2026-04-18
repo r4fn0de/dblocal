@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useConnections } from "@/hooks/useConnections";
 import { useLocalDatabases } from "@/hooks/useLocalDatabases";
+import { useConnectionTabsStore } from "@/lib/stores/connection-tabs";
 import type { Connection, ConnectionInput } from "@/lib/types";
 
 export function Home() {
@@ -200,6 +201,7 @@ export function Home() {
         await removeLocalDb(pendingDeleteId);
       }
       await deleteConnection(pendingDeleteId);
+      useConnectionTabsStore.getState().removeTab(pendingDeleteId);
       toast.success(
         connectionToDelete?.is_local
           ? "Local database deleted successfully"
@@ -227,7 +229,7 @@ export function Home() {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="border rounded-lg p-4 flex-1 flex flex-col bg-background">
+      <div className="border-x border-b rounded-lg p-4 flex-1 flex flex-col bg-background">
         <div className="flex items-center justify-between mb-4">
           <span className="text-sm font-medium text-muted-foreground">
             {filteredConnections.length}{" "}

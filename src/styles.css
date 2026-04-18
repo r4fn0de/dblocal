@@ -161,8 +161,17 @@ code {
 
 @layer components {
   .page-frame {
-    @apply h-full box-border px-1 pb-1 pt-0;
+    @apply h-full px-1 pb-1 pt-0;
   }
+}
+
+/* Scrollbar hide utility for tabs etc. */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Glassmorphism para elementos com blur */

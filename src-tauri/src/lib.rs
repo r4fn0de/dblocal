@@ -10,6 +10,10 @@ use commands::connection::{
   list_connections_command, save_connection_command, table_fk_lookup, table_list_rows,
   table_save_changes, table_truncate, test_connection, ConnectionState,
 };
+use commands::ddl::{
+  add_column, alter_column_type, create_index, create_schema, create_table, drop_column,
+  drop_index, drop_table, rename_column, rename_table, set_column_default, set_column_nullable,
+};
 use commands::local_db::{
   create_local_db, delete_local_db, get_local_db_status, list_local_dbs, start_local_db,
   rename_local_db, set_local_db_password, stop_local_db, LocalDbState,
@@ -78,6 +82,20 @@ pub fn run() -> Result<(), tauri::Error> {
       table_save_changes,
       table_truncate,
       table_fk_lookup,
+      // DDL commands
+      create_table,
+      drop_table,
+      rename_table,
+      add_column,
+      drop_column,
+      rename_column,
+      alter_column_type,
+      set_column_nullable,
+      set_column_default,
+      create_index,
+      drop_index,
+      create_schema,
+      // Local DB commands
       create_local_db,
       start_local_db,
       stop_local_db,

@@ -1,20 +1,33 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import type {
+  AddColumnInput,
+  AlterColumnTypeInput,
   Connection,
   ConnectionInput,
+  CreateIndexInput,
+  CreateSchemaInput,
+  CreateTableInput,
   DatabaseInfo,
   DatabaseSchema,
+  DdlResult,
+  DropColumnInput,
+  DropIndexInput,
+  DropTableInput,
   FkLookupInput,
   FkLookupResponse,
   ListRowsInput,
   QueryResult,
+  RenameColumnInput,
+  RenameTableInput,
   SaveChangesInput,
   SaveChangesResponse,
   SchemaSummary,
   SchemaTableDetails,
-  TableRowsResponse,
+  SetColumnDefaultInput,
+  SetColumnNullableInput,
   TableRef,
+  TableRowsResponse,
 } from "@/lib/types";
 
 interface UseConnectionsReturn {
@@ -39,6 +52,19 @@ interface UseConnectionsReturn {
   tableTruncate: (tableRef: TableRef) => Promise<void>;
   tableFkLookup: (input: FkLookupInput) => Promise<FkLookupResponse>;
   getDatabaseInfo: (connectionId: string) => Promise<DatabaseInfo>;
+  // DDL
+  createTable: (input: CreateTableInput) => Promise<DdlResult>;
+  dropTable: (input: DropTableInput) => Promise<DdlResult>;
+  renameTable: (input: RenameTableInput) => Promise<DdlResult>;
+  addColumn: (input: AddColumnInput) => Promise<DdlResult>;
+  dropColumn: (input: DropColumnInput) => Promise<DdlResult>;
+  renameColumn: (input: RenameColumnInput) => Promise<DdlResult>;
+  alterColumnType: (input: AlterColumnTypeInput) => Promise<DdlResult>;
+  setColumnNullable: (input: SetColumnNullableInput) => Promise<DdlResult>;
+  setColumnDefault: (input: SetColumnDefaultInput) => Promise<DdlResult>;
+  createIndex: (input: CreateIndexInput) => Promise<DdlResult>;
+  dropIndex: (input: DropIndexInput) => Promise<DdlResult>;
+  createSchema: (input: CreateSchemaInput) => Promise<DdlResult>;
 }
 
 export function useConnections(): UseConnectionsReturn {
@@ -259,6 +285,175 @@ export function useConnections(): UseConnectionsReturn {
     [],
   );
 
+  // ============================================================
+  // DDL wrappers
+  //
+  // Todos recebem `input` camelCase e são traduzidos pelo Tauri para
+  // snake_case no Rust via serde `rename`. Erros do backend (prefixados com
+  // `VALIDATION_ERROR:` ou `Database error:`) são propagados intactos para
+  // a UI exibir em toasts.
+  // ============================================================
+
+  const createTable = useCallback(
+    async (input: CreateTableInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("create_table", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to create table",
+        );
+      }
+    },
+    [],
+  );
+
+  const dropTable = useCallback(
+    async (input: DropTableInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("drop_table", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to drop table",
+        );
+      }
+    },
+    [],
+  );
+
+  const renameTable = useCallback(
+    async (input: RenameTableInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("rename_table", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to rename table",
+        );
+      }
+    },
+    [],
+  );
+
+  const addColumn = useCallback(
+    async (input: AddColumnInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("add_column", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to add column",
+        );
+      }
+    },
+    [],
+  );
+
+  const dropColumn = useCallback(
+    async (input: DropColumnInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("drop_column", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to drop column",
+        );
+      }
+    },
+    [],
+  );
+
+  const renameColumn = useCallback(
+    async (input: RenameColumnInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("rename_column", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to rename column",
+        );
+      }
+    },
+    [],
+  );
+
+  const alterColumnType = useCallback(
+    async (input: AlterColumnTypeInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("alter_column_type", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to alter column type",
+        );
+      }
+    },
+    [],
+  );
+
+  const setColumnNullable = useCallback(
+    async (input: SetColumnNullableInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("set_column_nullable", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error
+            ? err.message
+            : "Failed to update column nullable constraint",
+        );
+      }
+    },
+    [],
+  );
+
+  const setColumnDefault = useCallback(
+    async (input: SetColumnDefaultInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("set_column_default", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error
+            ? err.message
+            : "Failed to update column default",
+        );
+      }
+    },
+    [],
+  );
+
+  const createIndex = useCallback(
+    async (input: CreateIndexInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("create_index", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to create index",
+        );
+      }
+    },
+    [],
+  );
+
+  const dropIndex = useCallback(
+    async (input: DropIndexInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("drop_index", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to drop index",
+        );
+      }
+    },
+    [],
+  );
+
+  const createSchema = useCallback(
+    async (input: CreateSchemaInput): Promise<DdlResult> => {
+      try {
+        return await invoke<DdlResult>("create_schema", { input });
+      } catch (err) {
+        throw new Error(
+          err instanceof Error ? err.message : "Failed to create schema",
+        );
+      }
+    },
+    [],
+  );
+
   return {
     connections,
     isLoading,
@@ -277,5 +472,17 @@ export function useConnections(): UseConnectionsReturn {
     tableTruncate,
     tableFkLookup,
     getDatabaseInfo,
+    createTable,
+    dropTable,
+    renameTable,
+    addColumn,
+    dropColumn,
+    renameColumn,
+    alterColumnType,
+    setColumnNullable,
+    setColumnDefault,
+    createIndex,
+    dropIndex,
+    createSchema,
   };
 }

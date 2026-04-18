@@ -277,3 +277,132 @@ export interface DatabaseInfo {
   timezone: string;
   size?: string;
 }
+
+// ============================================================
+// DDL (Data Definition Language)
+// ============================================================
+
+/**
+ * Definição de uma coluna para CREATE TABLE ou ADD COLUMN.
+ *
+ * - `dataType` é um tipo PostgreSQL: aceita formas como `integer`,
+ *   `varchar(255)`, `numeric(10,2)`, `text[]`. A lista é restrita no backend
+ *   — tipos fora da allowlist devem ser aplicados via SQL Editor.
+ * - `defaultExpr` é interpolado **cru** no SQL depois de `DEFAULT`. Use
+ *   literais (`'foo'`, `0`) ou funções (`now()`, `gen_random_uuid()`).
+ */
+export interface ColumnDefinition {
+  name: string;
+  dataType: string;
+  isNullable: boolean;
+  isPrimaryKey?: boolean;
+  isUnique?: boolean;
+  defaultExpr?: string;
+}
+
+export interface CreateTableInput {
+  connectionId: string;
+  schema: string;
+  name: string;
+  columns: ColumnDefinition[];
+  /** Se preenchido, ganha precedência sobre `isPrimaryKey` por coluna. */
+  primaryKeyColumns?: string[];
+  ifNotExists?: boolean;
+}
+
+export interface DropTableInput {
+  connectionId: string;
+  schema: string;
+  name: string;
+  cascade?: boolean;
+  ifExists?: boolean;
+}
+
+export interface RenameTableInput {
+  connectionId: string;
+  schema: string;
+  oldName: string;
+  newName: string;
+}
+
+export interface AddColumnInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  column: ColumnDefinition;
+  ifNotExists?: boolean;
+}
+
+export interface DropColumnInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  column: string;
+  cascade?: boolean;
+  ifExists?: boolean;
+}
+
+export interface RenameColumnInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  oldName: string;
+  newName: string;
+}
+
+export interface AlterColumnTypeInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  column: string;
+  newType: string;
+  /** Expressão `USING ...` para conversões de valores incompatíveis. */
+  usingExpr?: string;
+}
+
+export interface SetColumnNullableInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  column: string;
+  isNullable: boolean;
+}
+
+export interface SetColumnDefaultInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  column: string;
+  /** `undefined` remove o default. */
+  defaultExpr?: string;
+}
+
+export interface CreateIndexInput {
+  connectionId: string;
+  schema: string;
+  table: string;
+  /** Se vazio, Postgres gera nome automaticamente. */
+  name?: string;
+  columns: string[];
+  unique?: boolean;
+  ifNotExists?: boolean;
+}
+
+export interface DropIndexInput {
+  connectionId: string;
+  schema: string;
+  name: string;
+  cascade?: boolean;
+  ifExists?: boolean;
+}
+
+export interface DdlResult {
+  /** SQL executado — útil para copy-to-clipboard ou log. */
+  sql: string;
+}
+
+export interface CreateSchemaInput {
+  connectionId: string;
+  name: string;
+  ifNotExists?: boolean;
+}

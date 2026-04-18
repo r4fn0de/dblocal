@@ -106,7 +106,7 @@ export function LocalDbPage() {
 
   return (
     <div className="h-full flex flex-col">
-      <div className="border rounded-lg flex-1 flex flex-col bg-background overflow-hidden">
+      <div className="border-x border-b rounded-lg flex-1 flex flex-col bg-background overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b bg-card">
           <div className="flex items-center gap-4">
