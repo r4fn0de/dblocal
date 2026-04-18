@@ -21,6 +21,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -468,6 +473,83 @@ function DatabaseConnectionPageContent() {
     overscan: 10,
   });
 
+  const mainContent =
+    isOverviewSection && selectedConnection ? (
+      <DatabaseOverview
+        connection={selectedConnection}
+        schemaSummary={schemaSummary}
+        databaseInfo={databaseInfo}
+        isLoadingDatabaseInfo={isLoadingDatabaseInfo}
+        localDbStatus={isSelectedLocalConnection ? localDbStatus : null}
+        isLoadingLocalDbStatus={isSelectedLocalConnection ? isLoadingLocalDbStatus : false}
+        isTogglingLocalDbStatus={isSelectedLocalConnection ? isTogglingLocalDbStatus : false}
+        onNewQuery={handleNewQuery}
+        onTestConnection={handleTestConnection}
+        onViewTables={handleViewTables}
+        onStartLocalDb={handleStartLocalDb}
+        onPauseLocalDb={handlePauseLocalDb}
+        connectionString={buildConnectionString(selectedConnection)}
+        copyConnectionStringFeedback={copyConnectionStringFeedback}
+        onCopyConnectionString={handleCopyConnectionString}
+      />
+    ) : isTablesSection && tableForEditor && selectedConnection ? (
+      <TableDataEditor
+        connectionId={selectedConnection.id}
+        table={tableForEditor}
+        tableListRows={tableListRows}
+        tableSaveChanges={tableSaveChanges}
+        tableTruncate={tableTruncate}
+        tableFkLookup={tableFkLookup}
+        isSwitchingTable={
+          isLoadingTableDetails &&
+          selectedTableRef !== null &&
+          (selectedTableRef.schema !== tableForEditor.schema ||
+            selectedTableRef.name !== tableForEditor.name)
+        }
+        onOpenRelatedTable={(schemaName, tableName) =>
+          setSelectedTableKey(`${schemaName}.${tableName}`)
+        }
+      />
+    ) : isTablesSection && selectedConnection && selectedTableRef ? (
+      <div className="h-full flex items-center justify-center px-4">
+        {isLoadingTableDetails ? (
+          <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
+        ) : tableDetailsError ? (
+          <p className="text-sm text-destructive">
+            {tableDetailsError instanceof Error
+              ? tableDetailsError.message
+              : "Failed to load table details"}
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Loading table details…
+          </p>
+        )}
+      </div>
+    ) : isSqlEditorSection && selectedConnection ? (
+      <SqlEditor
+        connections={connections}
+        selectedConnection={selectedConnection.id}
+        onSelectConnection={(nextConnectionId) =>
+          navigate({
+            to: "/database/$connectionId",
+            params: { connectionId: nextConnectionId },
+          })
+        }
+        executeQuery={executeQuery}
+        showWorkspaceSidebar={false}
+        loadRequest={sqlLoadRequest}
+      />
+    ) : (
+      <div className="h-full flex items-center justify-center px-4">
+        <div className="text-center max-w-md">
+          <p className="text-sm text-muted-foreground">
+            {sectionDescription[activeSection]}
+          </p>
+        </div>
+      </div>
+    );
+
   return (
     <div className="h-full flex flex-col">
       <div className="flex-1 flex min-h-0">
@@ -595,223 +677,163 @@ function DatabaseConnectionPageContent() {
           </div>
         </aside>
 
-        {isTablesSection && (
-          <aside className="w-72 min-h-0 border-y border-r bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <p className="text-sm font-medium">Tables</p>
-              {isLoadingSchema && (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-              )}
-            </div>
+        {isTablesSection ? (
+          <ResizablePanelGroup className="min-w-0 flex-1">
+            <ResizablePanel defaultSize={230} minSize={230} maxSize={380} className="min-w-0">
+              <aside className="h-full min-h-0 border-y bg-background/95 px-3 py-3 overflow-hidden flex flex-col">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-sm font-medium">Tables</p>
+                  {isLoadingSchema && (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                  )}
+                </div>
 
-            {schemaSummary &&
-              schemaSummary.schemas.length > 0 &&
-              selectedSchema && (
-                <Select
-                  value={selectedSchema}
-                  onValueChange={(value) => {
-                    if (value) {
-                      setSelectedSchema(value);
-                      const firstTable = tablesBySchema.find(
-                        ([s]) => s === value,
-                      )?.[1][0];
-                      setSelectedTableKey(
-                        firstTable
-                          ? `${firstTable.schema}.${firstTable.name}`
-                          : null,
-                      );
-                      try {
-                        localStorage.setItem(`schema:${connectionId}`, value);
-                      } catch {}
-                    }
-                  }}
-                >
-                  <SelectTrigger className="w-full mb-3" size="sm">
-                    <SelectValue placeholder="Select schema..." />
-                    {selectedSchema && selectedSchemaTableCount > 0 && (
-                      <Badge
-                        variant="secondary"
-                        className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
-                      >
-                        {selectedSchemaTableCount}
-                      </Badge>
-                    )}
-                  </SelectTrigger>
-                  <SelectContent>
-                    {schemaSummary.schemas.map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-
-            <Input
-              value={tableSearch}
-              onChange={(event) => setTableSearch(event.target.value)}
-              placeholder="Search table..."
-              className="mb-3"
-            />
-
-            {schemaError && (
-              <p className="text-xs text-destructive mb-2">{schemaError}</p>
-            )}
-
-            {!isLoadingSchema &&
-              filteredTablesForSchema.length === 0 &&
-              !schemaError && (
-                <p className="text-xs text-muted-foreground">
-                  {selectedSchema
-                    ? `No tables in ${selectedSchema}.`
-                    : "No schema selected."}
-                </p>
-              )}
-
-            {/* Lista virtualizada — renderiza apenas as linhas visíveis. */}
-            <div
-              ref={listScrollRef}
-              className="flex-1 overflow-auto overscroll-y-contain -mx-1 px-1"
-            >
-              <div
-                style={{
-                  height: `${rowVirtualizer.getTotalSize()}px`,
-                  width: "100%",
-                  position: "relative",
-                }}
-              >
-                {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                  const table = filteredTablesForSchema[virtualRow.index];
-                  if (!table) return null;
-                  const key = `${table.schema}.${table.name}`;
-                  const isSelected = selectedTableKey === key;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setSelectedTableKey(key)}
-                      onMouseEnter={() =>
-                        prefetchTable(table.schema, table.name)
-                      }
-                      onFocus={() => prefetchTable(table.schema, table.name)}
-                      className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                        isSelected ? "bg-muted" : "hover:bg-muted/60"
-                      }`}
-                      style={{
-                        height: `${virtualRow.size}px`,
-                        transform: `translateY(${virtualRow.start}px)`,
+                {schemaSummary &&
+                  schemaSummary.schemas.length > 0 &&
+                  selectedSchema && (
+                    <Select
+                      value={selectedSchema}
+                      onValueChange={(value) => {
+                        if (value) {
+                          setSelectedSchema(value);
+                          const firstTable = tablesBySchema.find(
+                            ([s]) => s === value,
+                          )?.[1][0];
+                          setSelectedTableKey(
+                            firstTable
+                              ? `${firstTable.schema}.${firstTable.name}`
+                              : null,
+                          );
+                          try {
+                            localStorage.setItem(`schema:${connectionId}`, value);
+                          } catch {}
+                        }
                       }}
                     >
-                      <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                      <span className="flex-1 truncate">{table.name}</span>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={<span className="inline-flex shrink-0" />}
-                        >
-                          {table.has_rls ? (
-                            <Lock className="h-3 w-3 text-cyan-500" />
-                          ) : (
-                            <LockOpen className="h-3 w-3 text-muted-foreground/30" />
-                          )}
-                        </TooltipTrigger>
-                        <TooltipContent side="top">
-                          {table.has_rls ? "RLS enabled" : "RLS disabled"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </aside>
-        )}
-        {isSqlEditorSection && (
-          <SqlWorkspaceSidebar
-            connectionId={selectedConnection?.id ?? null}
-            connectionName={selectedConnection?.name ?? "main"}
-            onLoadFromSaved={handleLoadSaved}
-            onLoadFromHistory={handleLoadHistory}
-            onNewQuery={handleNewSql}
-          />
-        )}
+                      <SelectTrigger className="w-full mb-3" size="sm">
+                        <SelectValue placeholder="Select schema..." />
+                        {selectedSchema && selectedSchemaTableCount > 0 && (
+                          <Badge
+                            variant="secondary"
+                            className="ml-1.5 mr-0.5 h-4 min-w-4 px-1 text-[10px] tabular-nums"
+                          >
+                            {selectedSchemaTableCount}
+                          </Badge>
+                        )}
+                      </SelectTrigger>
+                      <SelectContent>
+                        {schemaSummary.schemas.map((s) => (
+                          <SelectItem key={s} value={s}>
+                            {s}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
 
-        <main className="flex-1 min-w-0 min-h-0 bg-background border rounded-r-lg overflow-hidden">
-          {isOverviewSection && selectedConnection ? (
-            <DatabaseOverview
-              connection={selectedConnection}
-              schemaSummary={schemaSummary}
-              databaseInfo={databaseInfo}
-              isLoadingDatabaseInfo={isLoadingDatabaseInfo}
-              localDbStatus={isSelectedLocalConnection ? localDbStatus : null}
-              isLoadingLocalDbStatus={isSelectedLocalConnection ? isLoadingLocalDbStatus : false}
-              isTogglingLocalDbStatus={isSelectedLocalConnection ? isTogglingLocalDbStatus : false}
-              onNewQuery={handleNewQuery}
-              onTestConnection={handleTestConnection}
-              onViewTables={handleViewTables}
-              onStartLocalDb={handleStartLocalDb}
-              onPauseLocalDb={handlePauseLocalDb}
-              connectionString={buildConnectionString(selectedConnection)}
-              copyConnectionStringFeedback={copyConnectionStringFeedback}
-              onCopyConnectionString={handleCopyConnectionString}
-            />
-          ) : isTablesSection && tableForEditor && selectedConnection ? (
-            <TableDataEditor
-              connectionId={selectedConnection.id}
-              table={tableForEditor}
-              tableListRows={tableListRows}
-              tableSaveChanges={tableSaveChanges}
-              tableTruncate={tableTruncate}
-              tableFkLookup={tableFkLookup}
-              isSwitchingTable={
-                isLoadingTableDetails &&
-                selectedTableRef !== null &&
-                (selectedTableRef.schema !== tableForEditor.schema ||
-                  selectedTableRef.name !== tableForEditor.name)
-              }
-              onOpenRelatedTable={(schemaName, tableName) =>
-                setSelectedTableKey(`${schemaName}.${tableName}`)
-              }
-            />
-          ) : isTablesSection && selectedConnection && selectedTableRef ? (
-            <div className="h-full flex items-center justify-center px-4">
-              {isLoadingTableDetails ? (
-                <RefreshCw className="h-5 w-5 animate-spin text-muted-foreground" />
-              ) : tableDetailsError ? (
-                <p className="text-sm text-destructive">
-                  {tableDetailsError instanceof Error
-                    ? tableDetailsError.message
-                    : "Failed to load table details"}
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Loading table details…
-                </p>
-              )}
-            </div>
-          ) : isSqlEditorSection && selectedConnection ? (
-            <SqlEditor
-              connections={connections}
-              selectedConnection={selectedConnection.id}
-              onSelectConnection={(nextConnectionId) =>
-                navigate({
-                  to: "/database/$connectionId",
-                  params: { connectionId: nextConnectionId },
-                })
-              }
-              executeQuery={executeQuery}
-              showWorkspaceSidebar={false}
-              loadRequest={sqlLoadRequest}
-            />
-          ) : (
-            <div className="h-full flex items-center justify-center px-4">
-              <div className="text-center max-w-md">
-                <p className="text-sm text-muted-foreground">
-                  {sectionDescription[activeSection]}
-                </p>
-              </div>
-            </div>
-          )}
-        </main>
+                <Input
+                  value={tableSearch}
+                  onChange={(event) => setTableSearch(event.target.value)}
+                  placeholder="Search table..."
+                  className="mb-3"
+                />
+
+                {schemaError && (
+                  <p className="text-xs text-destructive mb-2">{schemaError}</p>
+                )}
+
+                {!isLoadingSchema &&
+                  filteredTablesForSchema.length === 0 &&
+                  !schemaError && (
+                    <p className="text-xs text-muted-foreground">
+                      {selectedSchema
+                        ? `No tables in ${selectedSchema}.`
+                        : "No schema selected."}
+                    </p>
+                  )}
+
+                <div
+                  ref={listScrollRef}
+                  className="flex-1 overflow-auto overscroll-y-contain -mx-1 px-1"
+                >
+                  <div
+                    style={{
+                      height: `${rowVirtualizer.getTotalSize()}px`,
+                      width: "100%",
+                      position: "relative",
+                    }}
+                  >
+                    {rowVirtualizer.getVirtualItems().map((virtualRow) => {
+                      const table = filteredTablesForSchema[virtualRow.index];
+                      if (!table) return null;
+                      const key = `${table.schema}.${table.name}`;
+                      const isSelected = selectedTableKey === key;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setSelectedTableKey(key)}
+                          onMouseEnter={() =>
+                            prefetchTable(table.schema, table.name)
+                          }
+                          onFocus={() => prefetchTable(table.schema, table.name)}
+                          className={`absolute top-0 left-0 w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                            isSelected ? "bg-muted" : "hover:bg-muted/60"
+                          }`}
+                          style={{
+                            height: `${virtualRow.size}px`,
+                            transform: `translateY(${virtualRow.start}px)`,
+                          }}
+                        >
+                          <Table2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                          <span className="flex-1 truncate">{table.name}</span>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={<span className="inline-flex shrink-0" />}
+                            >
+                              {table.has_rls ? (
+                                <Lock className="h-3 w-3 text-cyan-500" />
+                              ) : (
+                                <LockOpen className="h-3 w-3 text-muted-foreground/30" />
+                              )}
+                            </TooltipTrigger>
+                            <TooltipContent side="top">
+                              {table.has_rls ? "RLS enabled" : "RLS disabled"}
+                            </TooltipContent>
+                          </Tooltip>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </aside>
+            </ResizablePanel>
+
+            <ResizableHandle withHandle />
+
+            <ResizablePanel defaultSize={76} minSize={35} className="min-w-0">
+              <main className="h-full min-w-0 min-h-0 bg-background border-y border-r rounded-r-lg overflow-hidden">
+                {mainContent}
+              </main>
+            </ResizablePanel>
+          </ResizablePanelGroup>
+        ) : (
+          <>
+            {isSqlEditorSection && (
+              <SqlWorkspaceSidebar
+                connectionId={selectedConnection?.id ?? null}
+                connectionName={selectedConnection?.name ?? "main"}
+                onLoadFromSaved={handleLoadSaved}
+                onLoadFromHistory={handleLoadHistory}
+                onNewQuery={handleNewSql}
+              />
+            )}
+
+            <main className="flex-1 min-w-0 min-h-0 bg-background border rounded-r-lg overflow-hidden">
+              {mainContent}
+            </main>
+          </>
+        )}
       </div>
     </div>
   );
