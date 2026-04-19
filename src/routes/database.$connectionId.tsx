@@ -72,6 +72,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useConnections } from "@/hooks/useConnections";
 import { useLocalDatabases } from "@/hooks/useLocalDatabases";
+import { useConnectionTabsStore } from "@/lib/stores/connection-tabs";
+import type { SidebarSection } from "@/lib/stores/connection-tabs";
 import type {
   Connection,
   LocalDbInfo,
@@ -84,8 +86,6 @@ import type {
 export const Route = createFileRoute("/database/$connectionId")({
   component: DatabaseConnectionPage,
 });
-
-type SidebarSection = "overview" | "tables" | "sql-editor" | "settings";
 
 /** Item da sidebar com o `nameLower` pré-computado para buscas rápidas. */
 interface SidebarTable extends SchemaTableSummary {
@@ -145,8 +145,18 @@ function DatabaseConnectionPageContent() {
     pause: pauseLocalDb,
     getStatus: getLocalDbStatus,
   } = useLocalDatabases();
-  const [activeSection, setActiveSection] =
-    useState<SidebarSection>("overview");
+  const { tabs, setTabSection } = useConnectionTabsStore();
+  const storedSection = tabs.find((t) => t.id === connectionId)?.lastSection;
+  const [activeSection, _setActiveSection] = useState<SidebarSection>(
+    storedSection ?? "overview",
+  );
+  const setActiveSection = useCallback(
+    (section: SidebarSection) => {
+      _setActiveSection(section);
+      setTabSection(connectionId, section);
+    },
+    [connectionId, setTabSection],
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<null | "copied" | "failed">(
     null,

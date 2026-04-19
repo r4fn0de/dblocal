@@ -25,7 +25,7 @@ interface UseLocalDatabasesReturn {
   refresh: () => Promise<void>;
   create: (input: CreateLocalDbOptions) => Promise<LocalDbInfo>;
   rename: (id: string, name: string) => Promise<LocalDbInfo>;
-  remove: (id: string) => Promise<void>;
+  remove: (id: string, options?: { refresh?: boolean }) => Promise<void>;
   start: (id: string) => Promise<LocalDbInfo>;
   pause: (id: string) => Promise<LocalDbInfo>;
   getStatus: (id: string) => Promise<LocalDbInfo>;
@@ -105,12 +105,14 @@ export function useLocalDatabases(): UseLocalDatabasesReturn {
   );
 
   const remove = useCallback(
-    async (id: string): Promise<void> => {
+    async (id: string, options?: { refresh?: boolean }): Promise<void> => {
       const previousDatabases = databases;
       setDatabases((current) => current.filter((db) => db.id !== id));
       try {
         await invoke("delete_local_db", { id });
-        await refresh();
+        if (options?.refresh ?? true) {
+          await refresh();
+        }
       } catch (err) {
         setDatabases(previousDatabases);
         throw err;

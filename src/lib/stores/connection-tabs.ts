@@ -3,12 +3,15 @@ import { persist } from "zustand/middleware";
 
 export type ConnectionProvider = "neon" | "supabase" | "url" | "direct";
 
+export type SidebarSection = "overview" | "tables" | "sql-editor" | "settings";
+
 export interface ConnectionTab {
   id: string;
   name: string;
   isLocal?: boolean;
   color?: string;
   provider?: ConnectionProvider;
+  lastSection?: SidebarSection;
 }
 
 interface ConnectionTabsState {
@@ -19,6 +22,8 @@ interface ConnectionTabsState {
   removeTab: (id: string) => void;
   setActiveTab: (id: string | null) => void;
   renameTab: (id: string, name: string) => void;
+  updateTab: (id: string, data: Partial<Omit<ConnectionTab, "id">>) => void;
+  setTabSection: (id: string, section: SidebarSection) => void;
   clearTabs: () => void;
 }
 
@@ -64,6 +69,20 @@ export const useConnectionTabsStore = create<ConnectionTabsState>()(
       renameTab: (id, name) =>
         set((state) => ({
           tabs: state.tabs.map((t) => (t.id === id ? { ...t, name } : t)),
+        })),
+
+      updateTab: (id, data) =>
+        set((state) => ({
+          tabs: state.tabs.map((t) =>
+            t.id === id ? { ...t, ...data } : t,
+          ),
+        })),
+
+      setTabSection: (id, section) =>
+        set((state) => ({
+          tabs: state.tabs.map((t) =>
+            t.id === id ? { ...t, lastSection: section } : t,
+          ),
         })),
 
       clearTabs: () => set({ tabs: [], activeTabId: null }),

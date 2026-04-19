@@ -250,7 +250,7 @@ export function ConnectionTabs() {
  * Must be used inside a component that has access to useConnections.
  */
 export function useConnectionTabSync() {
-  const { tabs, addTab } = useConnectionTabsStore();
+  const { tabs, addTab, updateTab } = useConnectionTabsStore();
   const { connections, isLoading } = useConnections();
   const matchRoute = useMatchRoute();
 
@@ -262,6 +262,7 @@ export function useConnectionTabSync() {
 
   const knownTabIds = useMemo(() => new Set(tabs.map((t) => t.id)), [tabs]);
 
+  // Add tab for the current route if it doesn't exist yet
   useEffect(() => {
     if (!currentConnectionId) return;
     if (knownTabIds.has(currentConnectionId)) return;
@@ -277,4 +278,30 @@ export function useConnectionTabSync() {
       provider: conn ? detectConnectionProvider(conn) : undefined,
     });
   }, [currentConnectionId, knownTabIds, connections, isLoading, addTab]);
+
+  // Sync existing tabs with fresh connection data (name, provider, color, isLocal)
+  useEffect(() => {
+    if (isLoading || connections.length === 0) return;
+
+    for (const tab of tabs) {
+      const conn = connections.find((c) => c.id === tab.id);
+      if (!conn) continue;
+
+      const freshProvider = detectConnectionProvider(conn);
+      const needsUpdate =
+        tab.name !== conn.name ||
+        tab.provider !== freshProvider ||
+        tab.color !== conn.color ||
+        tab.isLocal !== conn.is_local;
+
+      if (needsUpdate) {
+        updateTab(tab.id, {
+          name: conn.name,
+          provider: freshProvider,
+          color: conn.color,
+          isLocal: conn.is_local,
+        });
+      }
+    }
+  }, [connections, isLoading, tabs, updateTab]);
 }

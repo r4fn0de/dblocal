@@ -50,6 +50,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Table,
   TableBody,
   TableCell,
@@ -1186,17 +1193,23 @@ export function TableDataEditor({
             onRequestSetColumnDefault ||
             onRequestSetColumnNullable) && (
             <div className="flex items-center gap-2">
-              <select
-                className="h-8 rounded-lg border bg-background px-2 text-xs"
+              <Select
                 value={ddlColumnName}
-                onChange={(event) => setDdlColumnName(event.target.value)}
+                onValueChange={(value) => {
+                  if (value) setDdlColumnName(value);
+                }}
               >
-                {table.columns.map((column) => (
-                  <option key={column.name} value={column.name}>
-                    {column.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="h-8 text-xs w-auto min-w-32">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {table.columns.map((column) => (
+                    <SelectItem key={column.name} value={column.name}>
+                      {column.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
 
               <DropdownMenu>
                 <DropdownMenuTrigger
@@ -1342,20 +1355,26 @@ export function TableDataEditor({
 
       {showFilters && (
         <div className="border-b px-3 py-2 grid grid-cols-[220px_1fr] gap-2">
-          <select
-            className="h-8 rounded-lg border bg-background px-2 text-sm"
+          <Select
             value={filterColumn}
-            onChange={(event) => {
-              setFilterColumn(event.target.value);
-              setPage(0);
+            onValueChange={(value) => {
+              if (value) {
+                setFilterColumn(value);
+                setPage(0);
+              }
             }}
           >
-            {table.columns.map((column) => (
-              <option key={column.name} value={column.name}>
-                {column.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="h-8 text-sm w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {table.columns.map((column) => (
+                <SelectItem key={column.name} value={column.name}>
+                  {column.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Input
             value={filterValue}
             onChange={(event) => {
@@ -1387,7 +1406,7 @@ export function TableDataEditor({
           >
             <TableHeader className="sticky top-0 z-10 bg-muted/40 backdrop-blur-sm border-b-2 border-border">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="sticky left-0 z-30 w-12 min-w-12 border-r border-border bg-background px-2 py-1 text-center h-8">
+                <TableHead className="sticky left-0 z-[5] w-12 min-w-12 border-r border-border bg-background px-2 py-1 text-center h-8">
                   <div className="flex items-center justify-center">
                     {isAllSelected ? (
                       <Checkbox checked onCheckedChange={toggleSelectAll} />
@@ -1417,7 +1436,7 @@ export function TableDataEditor({
                   return (
                     <TableHead
                       key={columnName}
-                      className="cursor-pointer border-r border-border last:border-r-0 select-none hover:bg-muted/60 transition-colors relative group h-8 py-1 px-2"
+                      className="cursor-pointer border-r border-border last:border-r-0 select-none hover:bg-muted/60 transition-colors relative group h-8 py-1 px-2 bg-background"
                       style={{ width, minWidth: width, maxWidth: width }}
                       onClick={() => {
                         setSort((current) => {
@@ -1461,7 +1480,7 @@ export function TableDataEditor({
                   key={`insert:${insertIndex}`}
                   className="bg-emerald-500/5 hover:bg-emerald-500/10"
                 >
-                  <TableCell className="sticky left-0 z-20 w-12 min-w-12 border-r border-border bg-background px-2 py-0.5 text-center text-muted-foreground h-7">
+                  <TableCell className="sticky left-0 z-[1] w-12 min-w-12 border-r border-border bg-background px-2 py-0.5 text-center text-muted-foreground h-7">
                     N
                   </TableCell>
                   {visibleColumns.map((columnName) => {
@@ -1603,7 +1622,7 @@ export function TableDataEditor({
                     onClick={(e) => handleRowClick(rowKey, index, e)}
                   >
                     <TableCell
-                      className={`sticky left-0 z-20 w-12 min-w-12 border-r border-border px-2 ${selectionCellBackground}`}
+                      className={`sticky left-0 z-[1] w-12 min-w-12 border-r border-border px-2 ${selectionCellBackground}`}
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="flex items-center justify-center">

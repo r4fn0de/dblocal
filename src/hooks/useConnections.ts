@@ -36,7 +36,10 @@ interface UseConnectionsReturn {
   error: string | null;
   refetch: () => Promise<void>;
   saveConnection: (connection: ConnectionInput) => Promise<void>;
-  deleteConnection: (id: string) => Promise<void>;
+  deleteConnection: (
+    id: string,
+    options?: { refresh?: boolean },
+  ) => Promise<void>;
   testConnection: (connection: ConnectionInput) => Promise<boolean>;
   getConnection: (id: string) => Promise<Connection | null>;
   executeQuery: (connectionId: string, sql: string) => Promise<QueryResult>;
@@ -106,10 +109,12 @@ export function useConnections(): UseConnectionsReturn {
   );
 
   const deleteConnection = useCallback(
-    async (id: string) => {
+    async (id: string, options?: { refresh?: boolean }) => {
       try {
         await invoke("delete_connection_command", { id });
-        await fetchConnections();
+        if (options?.refresh ?? true) {
+          await fetchConnections();
+        }
       } catch (err) {
         throw new Error(
           err instanceof Error ? err.message : "Failed to delete connection",

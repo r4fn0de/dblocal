@@ -39,6 +39,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useConnections } from "@/hooks/useConnections";
 import { useLocalDatabases } from "@/hooks/useLocalDatabases";
+import { useConnectionTabsStore } from "@/lib/stores/connection-tabs";
 import type { Connection, LocalDbInfo, SslMode } from "@/lib/types";
 
 const SSL_MODES: { value: SslMode; label: string }[] = [
@@ -306,11 +307,21 @@ export function DatabaseSettings({
     setIsDeleting(true);
     const toastId = toast.loading("Deleting connection...");
     try {
+      await queryClient.cancelQueries({
+        predicate: (query) =>
+          query.queryKey.some((part) => part === connection.id),
+      });
+
       if (isLocal && deleteLocalData) {
         // Apaga os arquivos do instance (para + delete).
-        await removeLocalDb(connection.id);
+        await removeLocalDb(connection.id, { refresh: false });
       }
-      await deleteConnection(connection.id);
+      await deleteConnection(connection.id, { refresh: false });
+      useConnectionTabsStore.getState().removeTab(connection.id);
+      queryClient.removeQueries({
+        predicate: (query) =>
+          query.queryKey.some((part) => part === connection.id),
+      });
       toast.success("Connection deleted", { id: toastId });
       navigate({ to: "/" });
     } catch (err) {
