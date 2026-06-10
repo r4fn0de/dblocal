@@ -31,7 +31,7 @@ tokio = { version = "1", features = ["full"] }
 postgresql_embedded = "0.20"
 
 # Window effects (blur/vibrancy)
-window-vibrancy = "0.5"
+window-vibrancy = "0.6"
 
 # Utils
 serde = { version = "1", features = ["derive"] }
